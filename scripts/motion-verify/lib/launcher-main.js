@@ -23,7 +23,7 @@ if (process.env.WHITEBOX_TEST_INSTANCE !== '1') { console.error('WHITEBOX_TEST_I
 
 const proto = BrowserWindow.prototype;
 const quiet = win => {
-  try { win.setOpacity(0); } catch {}
+  try { win.setOpacity(process.env.MV_VISIBLE === '1' ? 1 : 0); } catch {}
   try { win.setIgnoreMouseEvents(true); } catch {}
   try { win.setFocusable(false); } catch {}
 };
@@ -142,6 +142,17 @@ const ops = {
   ipcRelease: async ({ channel, mode, value }) => { if (mode) ipcRules.set(channel, { mode, value }); else ipcRules.delete(channel); return release(channel); },
   ipcClear: async () => { ipcRules.clear(); return [...ipcWaiting.keys()].map(release).length; },
   ipcCalls: async ({ channel }) => ipcCalls.get(channel) || [],
+  // What is really on the window's surface: colours at some points, several times in a row.
+  pixels: async ({ id, points, count = 1, gapMs = 0 }) => {
+    const win = BrowserWindow.fromId(id), out = [];
+    for (let n = 0; n < count; n++) {
+      const image = await win.webContents.capturePage(), size = image.getSize(), bitmap = image.toBitmap(), [cw, ch] = win.getContentSize();
+      const sx = size.width / cw, sy = size.height / ch;
+      out.push({ t: Date.now(), px: points.map(p => { const x = Math.max(0, Math.min(size.width - 1, Math.round(p.x * sx))), y = Math.max(0, Math.min(size.height - 1, Math.round(p.y * sy))), i = (y * size.width + x) * 4; return [bitmap[i + 2], bitmap[i + 1], bitmap[i]]; }) });
+      if (gapMs) await new Promise(resolve => setTimeout(resolve, gapMs));
+    }
+    return out;
+  },
   ipcChannels: async () => [...ipcCalls.keys()],
   ipcLast: async ({ channel }) => ipcLast.get(channel) ?? null,
   send: async ({ channel, payload, id }) => { const list = id ? [BrowserWindow.fromId(id)] : BrowserWindow.getAllWindows().filter(w => !w.isDestroyed() && /index\.html/.test(w.webContents.getURL())); list.forEach(w => w.webContents.send(channel, payload)); return list.length; },
