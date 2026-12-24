@@ -11,10 +11,19 @@ module.exports = {
     await park(page);
     const rect = sel => page.eval(s => window.__mv.rect(s), sel);
     const dragging = () => page.eval(() => document.querySelector('#terminalWorkspace').classList.contains('is-dragging-terminal'));
+    // A synthetic press now and then does not become a drag (seen on the base commit too): try again, and say so.
+    let retries = 0;
     const start = async id => {
-      const row = await rect(`#wbSpaces [data-drag-terminal="${id}"]`);
-      await page.moveTo(row.cx, row.cy); await page.press(row.cx, row.cy);
-      for (let i = 1; i <= 6; i++) { await page.drag(row.cx + i * 12, row.cy + i * 6); await pause(30); }
+      let row;
+      for (let attempt = 0; attempt < 4; attempt++) {
+        await pause(150);
+        row = await rect(`#wbSpaces [data-drag-terminal="${id}"]`);
+        await page.moveTo(row.cx, row.cy); await pause(40); await page.press(row.cx, row.cy);
+        for (let i = 1; i <= 6; i++) { await page.drag(row.cx + i * 12, row.cy + i * 6); await pause(30); }
+        if (await dragging()) return row;
+        retries++;
+        await page.release(row.cx + 72, row.cy + 36); await pause(250);
+      }
       return row;
     };
     const layout = async () => JSON.stringify((await ws.state()).spaces[0].tabs.map(tab => tab.layout));
@@ -48,7 +57,13 @@ module.exports = {
     let o = await page.observe('drag02-ghost', async () => { row = await start(c); }, { ms: 620, track: ['.wb-drag-ghost'] });
     t.state('DRAG-02', 'a drag starts and the small copy follows the pointer', await dragging() && await page.shown('.wb-drag-ghost'), '');
     t.moves('DRAG-02', 'the copy fades in', o, { on: /wb-drag-ghost/ });
-    t.info('SIDE-23', 'drop rows while dragging', JSON.stringify(await page.eval(() => [...document.querySelectorAll('.wb-group-new, .wb-new-panel-drop')].map(n => window.__mv.shown(n)))));
+    {
+      // SIDE-23: the drop rows are there at once and do not travel under the pointer.
+      const rowsShown = await page.eval(() => [...document.querySelectorAll('.wb-group-new, .wb-new-panel-drop')].map(n => window.__mv.shown(n)));
+      const travel = (o.started || []).filter(x => x.duration > 0 && /wb-group-new|wb-new-panel-drop/.test(x.el) && /translate|transform|height|width/.test(x.name + x.props.join()));
+      t.state('SIDE-23', '"새 그룹" and "새 패널" rows are offered while dragging', rowsShown.length >= 2 && rowsShown.every(Boolean), JSON.stringify(rowsShown));
+      t.calm('SIDE-23', 'the drop rows do not slide or grow (they are targets)', travel.length === 0, travel.map(x => `${x.name || x.props.join('+')} on ${x.el}`).join('; ') || 'no travel');
+    }
 
     // DRAG-03: half of a pane is marked; moving inside the same half must not start it over.
     const pane = await rect(paneSel(a));
@@ -101,7 +116,8 @@ module.exports = {
     const g = await rect('.wb-group-new');
     if (!g || !g.w) { t.state('DRAG-04', 'the "새 그룹" row is offered while dragging', false, 'not shown'); await page.key('Escape'); await page.release(10, 10); return; }
     o = await page.observe('drag04-over-new-group', async () => { for (let i = 0; i < 6; i++) { await page.drag(g.cx + i, g.cy); await pause(30); } }, { ms: 420, frames: 3 });
-    for (let i = 0; i < 20 && !(await page.eval(() => document.querySelector('.wb-group-new')?.dataset.dropLabel || '')); i++) { await page.drag(g.cx + (i % 5), g.cy + (i % 2)); await pause(40); }
+    // The row may still be settling into place when the drag starts: aim at where it is now.
+    for (let i = 0; i < 20 && !(await page.eval(() => document.querySelector('.wb-group-new')?.dataset.dropLabel || '')); i++) { const now = await rect('.wb-group-new'); if (now?.w) { g.cx = now.cx; g.cy = now.cy; } await page.drag(g.cx + (i % 5), g.cy + (i % 2)); await pause(40); }
     t.state('DRAG-04', 'the "새 그룹" row is marked as the drop place', (await page.eval(() => document.querySelector('.wb-group-new')?.dataset.dropLabel || '')).length > 0, '');
     t.moves('DRAG-04', 'the drop row changes colour', o, { on: /wb-group-new/, min: 60 });
     o = await page.observe('side07-group-born', () => page.release(g.cx + 5, g.cy), { ms: 900, track: ['#wbGroups .wb-group-row'] });
@@ -137,6 +153,7 @@ module.exports = {
     }
     await page.eval(() => document.querySelector('#wbCanvas').dispatchEvent(new MouseEvent('click', { bubbles: true })));
     await page.mouseClick('.wb-topbar .wb-breadcrumbs');
+    t.info('DRAG-02', 'presses that did not become a drag and were repeated by the harness', String(retries));
     await pause(150);
     t.state('SIDE-11', 'a click elsewhere closes the menu at once', !(await page.exists('.wb-group-menu')), '');
     // SIDE-08: the group is deleted: gone at once.

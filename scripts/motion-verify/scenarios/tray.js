@@ -46,6 +46,8 @@ module.exports = {
     o = await tray.observe('tray07-dot', async () => {}, { ms: 1500, frames: 0 });
     const dot = o.rec.animations.filter(a => a.iterations === 'infinite');
     t.info('TRAY-07', 'repeats while one terminal runs', dot.map(a => `${a.name} ${a.duration}ms on ${a.el}`).join('; ') || 'none');
+    if (t.reduced) t.calm('TRAY-07', 'reduced motion: the live dot does not repeat and is still drawn', dot.length === 0 && await tray.shown('.dot'), `${dot.length} repeats`);
+    else t.calm('TRAY-07', 'while a terminal runs, the only repeat in the popover is the live dot', dot.length <= 1 && dot.every(a => /dot/i.test(a.el)), dot.map(a => `${a.name} on ${a.el}`).join('; ') || 'none');
     t.still('TRAY-03', 'the open popover replays nothing while it refreshes', o, {});
 
     // TRAY-08: hover. TRAY-06: quit confirmation (the "끝내기" button is never pressed).
@@ -83,7 +85,18 @@ module.exports = {
     t.state('TRAY-03', 'the window fits the longer list', size.scroll <= size.inner + 1, JSON.stringify(size));
     o = await tray.observe('tray03-idle', async () => {}, { ms: 2200, frames: 0 });
     t.still('TRAY-03', 'later refreshes replay nothing', o, {});
-    await app.control('tray', { event: 'click' }); await pause(200);
+    // TRAY-07 / TRAY-05: every terminal ends while the popover is open.
+    for (const s of (await ws.state()).sessions) await page.eval(i => window.WhiteboxWorkspace.trashInstance(i), s.id).catch(() => {});
+    await pause(3500);
+    if ((await win())?.visible) {
+      o = await tray.observe('tray07-nothing-running', async () => {}, { ms: 1500, frames: 0 });
+      const left = o.rec.animations.filter(a => a.iterations === 'infinite');
+      const count = await tray.text('#terminalsCount');
+      if (count === '0') t.calm('TRAY-07', 'with nothing running the live dot does not repeat', left.length === 0, left.map(a => `${a.name} on ${a.el}`).join('; ') || 'no repeat', await tray.shot('tray07-nothing-running'));
+      else t.info('TRAY-07', 'nothing running', `not reached: the popover still counts ${count}`);
+      t.info('TRAY-05', 'recent section with nothing running', JSON.stringify({ shown: await tray.shown('#recent'), rows: await rows() }));
+    } else t.info('TRAY-07', 'nothing running', 'not reached: the popover closed when the last terminal ended');
+    if ((await win())?.visible) { await app.control('tray', { event: 'click' }); await pause(200); }
     t.state('TRAY-02', 'closed at the end', !(await win())?.visible, '');
   },
 };

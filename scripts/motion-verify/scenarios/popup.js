@@ -32,13 +32,15 @@ module.exports = {
       t.checks.push({ row: 'POP-01', kind: 'motion', name: 'the card arrives once', ok: entrance.length >= 1, note: entrance.map(a => `${a.name || a.props.join('+')} ${a.duration} ms`).join('; ') || 'no motion', evidence: [shot] });
       t.calm('POP-01', 'the entrance moves by opacity / translate only, never downwards or larger than the window', entrance.every(a => a.props.every(p => /opacity|translate|transform/.test(p))), entrance.map(a => a.props.join('+')).join('; '));
     }
-    const content = (born?.animations || []).filter(a => a.iterations !== 'infinite' && a.duration > 0 && !/popupCard$|popup-card$/.test(a.el));
-    t.info('POP-02', 'motion inside the card from loading to the request', content.map(a => `${a.name || a.props.join('+')} ${a.duration}ms on ${a.el}`).slice(0, 4).join('; ') || 'none');
+    const content = (born?.animations || []).filter(a => a.iterations !== 'infinite' && a.duration > 0 && !/popupCard$|popup-card$/.test(a.el) && !/popup-option/.test(a.el)); // option colours are hover (POP-10)
+    if (t.reduced) t.calm('POP-02', 'reduced motion: the request is written at once', content.length === 0, content.map(a => `${a.name || a.props.join('+')} ${a.duration}ms on ${a.el}`).slice(0, 4).join('; ') || 'nothing moved');
+    else { t.checks.push({ row: 'POP-02', kind: 'motion', name: 'loading → request: the content fades in', ok: content.length > 0, note: content.map(a => `${a.name || a.props.join('+')} ${a.duration} ms on ${a.el}`).slice(0, 4).join('; ') || 'no motion', evidence: [shot] }); if (content.length) t.calm('POP-02', 'the content fade is fast (≤ 200 ms) and opacity only', content.every(a => a.duration <= 200 && a.props.every(p => /opacity/.test(p))), content.map(a => `${a.props.join('+')} ${a.duration}`).join('; ')); }
     let size = await fits(pop);
     t.state('POP-01', 'the whole card fits its window (nothing clipped)', size.scroll <= size.inner + 1 && Math.abs(size.card - size.inner) <= 2, JSON.stringify(size));
     t.state('POP-01', 'the card is fully drawn after its entrance', (await pop.eval(() => getComputedStyle(document.querySelector('#popupCard')).opacity)) === '1', '');
 
     // POP-03: nothing replays while it is open.
+    await pop.moveTo(2, 2); await pause(250); // off the options: a hover colours them (POP-10)
     let o = await pop.observe('pop03-idle', async () => {}, { ms: 1600, frames: 0 });
     t.still('POP-03', 'an open popup plays nothing by itself', o, {});
 

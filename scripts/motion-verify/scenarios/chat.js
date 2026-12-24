@@ -20,6 +20,7 @@ module.exports = {
     await park(page);
 
     // CHAT-01 / CHAT-04: terminal → chat. The old conversation is drawn finished.
+    await page.moveTo(900, 4); await pause(150); // not over a message: a hover would show its time row (CHAT-26)
     let o = await page.observe('chat01-open', () => page.click(`[data-chat-terminal="${id}"]`), { ms: 2600, frames: 6, track: [`${pane} .wb-terminal-mount`] });
     await page.waitFor(s => document.querySelectorAll(s + ' .wb-chat-turn').length >= 5, 'the conversation', 15000, log);
     t.state('CHAT-01', 'the chat is shown with the earlier conversation', (await scroll()).turns >= 5, JSON.stringify(await scroll()));
@@ -66,7 +67,9 @@ module.exports = {
 
     // The answer ends the turn: working line gone at once.
     chat.answer('작업이 끝났습니다. **완료**'); chat.status('idle');
-    o = await page.observe('chat06-answer', async () => { await page.waitFor(s => !document.querySelector(s + ' .wb-chat-working'), 'working line gone', 8000, pane); }, { ms: 3600, frames: 5 });
+    const inboxBefore = Number(await page.text('#wbInboxCount'));
+    o = await page.observe('chat06-answer', async () => { await page.waitFor(s => !document.querySelector(s + ' .wb-chat-working'), 'working line gone', 8000, pane); await page.waitFor(() => Number(document.querySelector('#wbInboxCount')?.textContent || 0) > 0, 'an answer to check', 9000).catch(() => {}); }, { ms: 3600, frames: 5 });
+    if (inboxBefore === 0 && Number(await page.text('#wbInboxCount')) > 0) t.moves('SIDE-18', '"확인할 답" row changes colour when it gets its first answer', o, { on: /wbReviewInbox|wbInboxCount/, wide: true, min: 60 });
     t.state('CHAT-12', 'the working line goes when the answer is in', !(await page.exists(`${pane} .wb-chat-working`)) && (await lastText()).includes('작업이 끝났습니다'), '');
     t.moves('CHAT-06', 'the answer arrives', o, { on: ROWS });
     t.state('CHAT-23', 'the draft survived the redraws', (await page.eval(s => document.querySelector(s).value, box)) === '안녕 ok', '');
@@ -95,13 +98,23 @@ module.exports = {
 
     // CHAT-14 / CHAT-15: send. The bubble arrives once and becomes the logged message without arriving again.
     const turnsBefore = (await scroll()).turns;
-    o = await page.observe('chat14-send', () => page.key('Enter'), { ms: 5000, frames: 6 });
+    o = await page.observe('chat14-send', () => page.key('Enter'), { ms: 5000, frames: 6, track: [`${log} .wb-chat-msg.is-pending`] });
     await page.waitFor(n => document.querySelectorAll('.wb-chat-turn').length > n || document.querySelector('.wb-chat-msg.is-pending'), 'the sent message', 8000, turnsBefore).catch(() => {});
     await pause(800);
     t.state('CHAT-14', 'the sent message is in the conversation and the box is empty', (await page.eval(s => [...document.querySelectorAll(s + ' .wb-chat-user-text')].pop()?.textContent || '', log)).includes('안녕 ok') && (await page.eval(s => document.querySelector(s).value, box)) === '', chat.keys().slice(-1).join());
     const bubble = (o.started || []).filter(a => a.duration > 0 && /is-user|wb-chat-bubble|wb-chat-turn/.test(a.el) && /opacity|translate/.test(a.name + a.props.join()));
     if (t.reduced) t.calm('CHAT-14', 'reduced motion: the sent bubble appears at once', bubble.length === 0, `${bubble.length} motions`);
-    else { t.checks.push({ row: 'CHAT-14', kind: 'motion', name: 'the sent bubble arrives', ok: bubble.length >= 1, note: bubble.length ? `${bubble.length} motion(s), first ${bubble[0].duration} ms` : 'no motion', evidence: o.frames }); const times = [...new Set(bubble.map(a => Math.round(a.t / 300)))]; t.calm('CHAT-15', 'the bubble does not arrive a second time when it becomes the logged message', times.length <= 1, `arrival motion started at ${bubble.map(a => Math.round(a.t)).join(', ')} ms`); }
+    else { t.checks.push({ row: 'CHAT-14', kind: 'motion', name: 'the sent bubble arrives', ok: bubble.length >= 1, note: bubble.length ? `${bubble.length} motion(s), first ${bubble[0].duration} ms` : 'no motion', evidence: o.frames }); const ts = bubble.map(a => a.t).sort((a, b) => a - b); const again = ts.filter((x, i) => i && x - ts[0] > 120); const sm = (o.rec.track[0]?.samples || []).filter(x => !x.gone && x.t < 700); let peak = 0, dip = 0; for (const x of sm) { if (x.o > peak) peak = x.o; else if (peak - x.o > dip) dip = peak - x.o; }
+      t.calm('CHAT-15', 'the arriving bubble only gets more visible: its opacity never falls back', dip < 0.1, `largest fall ${dip.toFixed(2)}; opacity per frame: ${sm.slice(0, 22).map(x => `${Math.round(x.t)}:${x.o}`).join(' ')}`);
+      t.calm('CHAT-15', 'the bubble does not arrive a second time when it becomes the logged message', again.length === 0, bubble.map(a => `${Math.round(a.t)} ms ${a.name || a.props.join('+')} ${a.duration} ms on ${a.el.split(' > ').slice(-2).join(' > ')}`).join('; ')); }
+
+    // CHAT-26: time and copy row on hover.
+    {
+      await page.moveTo(900, 40); await pause(200);
+      const h = await page.observe('chat26-hover', () => page.hover(`${log} .wb-chat-turn:last-of-type .wb-chat-msg.is-user .wb-chat-bubble`), { ms: 420, frames: 3 });
+      t.moves('CHAT-26', 'time and copy row fades in on hover', h, { on: /wb-chat-trailing|wb-chat-copy/, min: 60 });
+      await page.moveTo(900, 40);
+    }
 
     // CHAT-09: a tool row opened by the person.
     const badge = `${log} .wb-chat-turn:nth-last-of-type(2) [data-chat-toggle]`;
@@ -221,6 +234,13 @@ module.exports = {
     }
     const detChat = await det.eval(() => window.__mv.shown('.wb-chat') && document.querySelectorAll('.wb-chat-turn').length);
     t.state('DET-07', 'the pulled-out window shows the conversation', detChat > 3, `${detChat} turns`, await det.shot('det07-chat'));
+    {
+      // DET-05: this page has its own button rule: hover colour on the pin button.
+      await det.moveTo(300, 300); await pause(200);
+      const pin = await det.eval(() => { const b = [...document.querySelectorAll('button')].find(x => /고정|pin/i.test((x.getAttribute('aria-label') || '') + (x.title || ''))); if (!b) return false; b.setAttribute('data-mv-pin', ''); return true; });
+      if (pin) { const h = await det.observe('det05-hover', () => det.hover('[data-mv-pin]'), { ms: 420, frames: 3 }); t.moves('DET-05', 'pin button colour on hover', h, { on: /button/, min: 60 }); await det.moveTo(300, 300); }
+      t.state('DET-04', 'the pulled-out window carries the terminal\'s title', (await det.eval(() => document.title)).length > 0, await det.eval(() => document.title));
+    }
     if (detChat) {
       chat.status('busy'); chat.user('분리 창에서 받은 질문'); chat.answer('분리 창에서 받은 답'); chat.status('idle');
       o = await det.observe('det07-arrival', async () => { await det.waitFor(() => [...document.querySelectorAll('.wb-chat-text')].pop()?.textContent.includes('분리 창에서 받은 답'), 'the answer in the pulled-out window', 9000); }, { ms: 4200, frames: 5 });

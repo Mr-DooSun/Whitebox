@@ -9,6 +9,13 @@ module.exports = {
     const second = await ws.newShell();
     await park(page);
 
+    // BTN-01: hover colour on a workspace button.
+    {
+      const h = await page.observe('btn01-hover', () => page.hover('.wb-sidebar-bottom [data-action="trash"]'), { ms: 360, frames: 2 });
+      t.moves('BTN-01', 'button colour on hover', h, { on: /data-action=trash/, min: 60 });
+      await park(page); await pause(200);
+    }
+
     // SET-01: settings open and close.
     let o = await page.observe('set01-open', () => page.click('[data-action="settings"]'), { ms: 560, track: ['#wbSettings'] });
     t.state('SET-01', 'settings are open with the keyboard focus inside at once', await open(page, '#wbSettings') && await page.eval(() => document.querySelector('#wbSettings').contains(document.activeElement)), await page.focusInfo());
@@ -40,7 +47,8 @@ module.exports = {
     await page.waitFor(w => document.querySelector('#wbAttentionEnabled').checked !== w, 'the switch changed', 5000, was).catch(() => {});
     t.state('SET-05', 'the switch changed', (await page.eval(() => document.querySelector('#wbAttentionEnabled').checked)) !== was, '');
     t.moves('SET-05', 'the knob slides', o, { on: /wb-setting-switch|wbAttentionEnabled/, min: 60, wide: true });
-    t.info('SET-07', 'note after a change', await page.text('#wbSettingsSaved'));
+    t.state('SET-07', '"설정이 적용되었습니다." is shown after the change', (await page.text('#wbSettingsSaved')).length > 0, await page.text('#wbSettingsSaved'));
+    t.moves('SET-07', 'the note fades in', o, { on: /wbSettingsSaved/ });
     o = await page.observe('set05-switch-back', () => page.click('#wbAttentionEnabled'), { ms: 520, frames: 0 });
     await pause(300);
 
@@ -116,6 +124,7 @@ module.exports = {
       t.state('TRASH-06', 'the archived part is open', await page.eval(() => Boolean(document.querySelector('#wbTrashList details')?.open)), '');
       t.moves('TRASH-06', 'opened content fades in', o, { on: /wbTrash|wb-trash|details|pre|wb-archive/ });
     } else t.info('TRASH-06', 'archived text', 'no <details> in the trash rows of a plain shell');
+    const noticeBefore = await page.text('#wbTrashNotice');
     o = await page.observe('trash02-purge-one', async () => { await page.click('#wbTrashList [data-purge-instance]'); await new Promise(r => setTimeout(r, 150)); if (await page.eval(() => Boolean(document.querySelector('#wbClose')?.open))) { await page.click('#wbClose button[value="close"]'); } }, { ms: 1500 });
     await page.waitFor(() => document.querySelectorAll('#wbTrashList .wb-trash-row').length === 1, 'one left', 15000).catch(() => {});
     t.state('TRASH-02', 'one row is removed, the trash stays open', (await page.eval(() => document.querySelectorAll('#wbTrashList .wb-trash-row').length)) === 1 && await open(page, '#wbTrash'), await page.text('#wbTrashNotice'));
@@ -130,7 +139,8 @@ module.exports = {
     await page.waitFor(() => Boolean(document.querySelector('#wbTrashList .wb-trash-empty')), 'empty trash', 15000).catch(() => {});
     t.state('TRASH-05', '"휴지통이 비어 있습니다." is shown', await page.shown('#wbTrashList .wb-trash-empty'), await page.text('#wbTrashNotice'));
     t.moves('TRASH-05', 'the empty note fades in', o, { on: /wb-trash-empty|wbTrashList/ });
-    t.info('TRASH-04', 'notice after emptying', await page.text('#wbTrashNotice'));
+    t.state('TRASH-04', 'the result is written after emptying', /영구 삭제/.test(await page.text('#wbTrashNotice')), await page.text('#wbTrashNotice'));
+    if (!noticeBefore) { t.moves('TRASH-04', 'the notice fades in when it appears', o, { on: /wbTrashNotice/ }); const n = (o.started || []).filter(a => a.duration > 0 && /wbTrashNotice/.test(a.el)); t.calm('TRASH-04', 'progress and result replace each other without a second fade', n.length <= 1, `${n.length} fade(s)`); }
     t.state('BTN-03', 'the "전체 삭제" button is disabled once the trash is empty', await page.eval(() => document.querySelector('[data-action="trash-empty"]').disabled), '');
     await page.key('Escape'); await pause(100);
     t.state('TRASH-01', 'Escape closes the trash at once', !(await open(page, '#wbTrash')), '');

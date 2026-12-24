@@ -96,12 +96,57 @@ module.exports = {
     // PHONE-14: send.
     await phone.eval(() => document.querySelector('#text').focus());
     await phone.type('phone hello');
-    o = await phone.observe('phone14-send', () => phone.click('#send'), { ms: 5200, frames: 6 });
+    o = await phone.observe('phone14-send', () => phone.click('#send'), { ms: 5200, frames: 6, track: ['#log .wb-chat-msg.is-pending'] });
     await pause(500);
     t.state('PHONE-14', 'the sent message is in the conversation and the box is empty', (await phone.eval(() => [...document.querySelectorAll('#log .wb-chat-user-text')].pop()?.textContent || '')).includes('phone hello') && (await phone.eval(() => document.querySelector('#text').value)) === '', chat.keys().slice(-1).join());
     const bubble = (o.started || []).filter(a => a.duration > 0 && /is-user|wb-chat-bubble|wb-chat-turn/.test(a.el) && /opacity|translate/.test(a.name + a.props.join()));
     if (t.reduced) t.calm('PHONE-14', 'reduced motion: the sent bubble appears at once', bubble.length === 0, `${bubble.length} motions`);
     else { t.checks.push({ row: 'PHONE-14', kind: 'motion', name: 'the sent bubble arrives', ok: bubble.length >= 1, note: bubble.length ? `${bubble.length} motion(s)` : 'no motion', evidence: o.frames }); t.calm('PHONE-14', 'it does not arrive a second time when it becomes the logged message', new Set(bubble.map(a => Math.round(a.t / 400))).size <= 1, `started at ${bubble.map(a => Math.round(a.t)).join(', ')} ms`); }
+
+    {
+      const fall = obs => { const sm = (obs.rec.track[0]?.samples || []).filter(x => !x.gone && x.t < 900); let peak = 0, dip = 0; for (const x of sm) { if (x.o > peak) peak = x.o; else if (peak - x.o > dip) dip = peak - x.o; } return { dip, text: sm.slice(0, 20).map(x => `${Math.round(x.t)}:${x.o}`).join(' ') }; };
+      const userTexts = () => phone.eval(() => [...document.querySelectorAll('#log .wb-chat-user-text, #log .wb-chat-msg.is-pending .wb-chat-bubble')].map(n => n.textContent.trim()));
+      const partial = () => phone.eval(() => [...document.querySelectorAll('#log .wb-chat-msg, #log .wb-chat-working, #log .wb-chat-turn')].filter(n => Number(getComputedStyle(n).opacity) < 0.99).length);
+      const send = async text => { await phone.eval(v => { const n = document.querySelector('#text'); n.value = v; n.dispatchEvent(new Event('input', { bubbles: true })); }, text); await phone.click('#send'); };
+      const f = fall(o);
+      if (!t.reduced) t.calm('PHONE-14', 'the arriving bubble only gets more visible: its opacity never falls back through redraws', f.dip < 0.1, `largest fall ${f.dip.toFixed(2)}; opacity per frame: ${f.text}`);
+
+      // Several messages sent quickly.
+      await pause(1500);
+      o = await phone.observe('phone14-quick', async () => { await send('quick one'); await pause(90); await send('quick two'); await pause(90); await send('quick three'); }, { ms: 9000, frames: 6, track: ['#log .wb-chat-msg.is-pending'] });
+      await pause(1500);
+      let texts = await userTexts();
+      const counts = ['quick one', 'quick two', 'quick three'].map(x => texts.filter(y => y === x).length);
+      t.state('PHONE-14', 'three messages sent within 300 ms are each shown once, in order, and nothing is left half faded', counts.every(n => n === 1) && texts.indexOf('quick one') < texts.indexOf('quick two') && texts.indexOf('quick two') < texts.indexOf('quick three') && (await partial()) === 0, `shown ${JSON.stringify(counts)}, half-faded ${await partial()}, AI got ${JSON.stringify(chat.keys().slice(-3))}`, await phone.shot('phone14-quick-end'));
+      const late = (o.started || []).filter(a => a.duration > 0 && a.iterations !== 'infinite' && /is-user|wb-chat-bubble/.test(a.el) && /opacity/.test(a.name + a.props.join()));
+      if (t.reduced) t.calm('PHONE-14', 'reduced motion: quick sends replay nothing', late.length === 0, `${late.length} motions`);
+      else { const q = fall(o); t.calm('PHONE-14', 'quick sends: the first waiting bubble never loses opacity', q.dip < 0.1, `largest fall ${q.dip.toFixed(2)}; ${late.length} bubble fades at ${late.map(a => Math.round(a.t)).join(', ')} ms`); }
+      o = await phone.observe('phone14-quick-idle', async () => {}, { ms: 3400, frames: 0 });
+      t.still('PHONE-11', 'after quick sends, polls replay nothing', o, {});
+
+      // Leaving and reopening the chat in the middle of a fade.
+      await send('mid fade'); await pause(60);
+      await phone.click('#back'); await pause(70);
+      await phone.click('#panels [data-surface]');
+      await pause(2500);
+      texts = await userTexts();
+      t.state('PHONE-14', 'leaving and reopening the chat 60 ms into a fade: the message is shown once and fully drawn', await phone.shown('#chat') && texts.filter(x => x === 'mid fade').length === 1 && (await partial()) === 0 && Number(await phone.eval(() => getComputedStyle(document.querySelector('#chat')).opacity)) === 1, `shown ${texts.filter(x => x === 'mid fade').length}, half-faded ${await partial()}`, await phone.shot('phone14-reopened'));
+      t.state('PHONE-10', 'the reopened conversation is at its latest message', (await scroll()).gap <= 4 || (await scroll()).gap === 65, JSON.stringify(await scroll()));
+
+      // A failed send.
+      await phone.cdp('Network.enable', {}); await phone.cdp('Network.setBlockedURLs', { urls: ['*/api/chat/send*'] });
+      await pause(1200);
+      o = await phone.observe('phone14-failed', () => send('will fail'), { ms: 4200, frames: 5, track: ['#log .wb-chat-msg.is-pending'] });
+      const failed = await phone.eval(() => { const n = document.querySelector('#log .wb-chat-msg.is-pending[data-state="failed"]'); return n ? { status: n.querySelector('.wb-chat-status')?.textContent || '', retry: Boolean(n.querySelector('[data-retry]')), opacity: getComputedStyle(n).opacity } : null; });
+      t.state('PHONE-14', 'a failed send keeps the message, says it was not sent and offers "다시 보내기"', Boolean(failed?.retry) && failed.opacity === '1', JSON.stringify(failed), await phone.shot('phone14-failed'));
+      const border = (o.started || []).filter(a => a.duration > 0 && /border/i.test(a.name + a.props.join()) && /wb-chat-bubble|is-pending/.test(a.el));
+      if (t.reduced) t.calm('PHONE-14', 'reduced motion: the failed border is there at once', border.length === 0, `${border.length} motions`);
+      else { t.checks.push({ row: 'PHONE-14', kind: 'motion', name: 'failed send: the bubble border fades in once', ok: border.length >= 1 && new Set(border.map(a => Math.round(a.t / 400))).size === 1, note: border.map(a => `${Math.round(a.t)} ms ${a.props.join('+')} ${a.duration} ms`).slice(0, 6).join('; ') || 'no border motion', evidence: o.frames }); const q = fall(o); t.calm('PHONE-14', 'failed send: the bubble never loses opacity', q.dip < 0.1, `largest fall ${q.dip.toFixed(2)}`); }
+      o = await phone.observe('phone14-failed-idle', async () => {}, { ms: 3400, frames: 0 });
+      t.still('PHONE-14', 'a failed message does not replay on later polls', o, {});
+      await phone.cdp('Network.setBlockedURLs', { urls: [] });
+      if (failed?.retry) { await phone.click('#log [data-discard]'); await pause(400); t.state('PHONE-14', '"지우기" removes the failed message', !(await phone.exists('#log .wb-chat-msg.is-pending[data-state="failed"]')), ''); }
+    }
 
     // PHONE-01: back to the list; rapid back and forth ends right.
     o = await phone.observe('phone01-back', () => phone.click('#back'), { ms: 800, frames: 5, track: ['#chat'] });

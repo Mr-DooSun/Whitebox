@@ -53,7 +53,7 @@ lines.push(`# Motion verification`, '', `Commit: ${sha}  `, `Results: ${dir}  `,
 const errors = results.filter(r => r.error);
 lines.push(`Runs: ${results.length}, harness errors: ${errors.length}, leftover processes: ${results.filter(r => r.cleanup?.leftovers?.length).length}`, '');
 for (const r of errors) lines.push(`- harness error in ${r.variant}/${r.scenario}: ${r.error.split('\n')[0]}`);
-lines.push('', `| ID | Inventory | Verdict | ${baseDir ? 'Base | ' : ''}Checks (pass/all) | Failed checks or reason |`, `|---|---|---|${baseDir ? '---|' : ''}---|---|`);
+lines.push('', `| ID | Inventory | Verdict | ${baseDir ? 'Base | ' : ''}Checks (pass/all) | What was checked, failed checks, or the reason | One frame or screenshot |`, `|---|---|---|${baseDir ? '---|' : ''}---|---|---|`);
 const tally = {};
 const all = rows.length ? rows : [...now.keys()].sort().map(id => ({ id, status: '?' }));
 for (const row of all) {
@@ -62,8 +62,14 @@ for (const row of all) {
   tally[v] = (tally[v] || 0) + 1;
   const judged = checks.filter(c => c.ok !== null);
   const failed = checks.filter(c => c.ok === false);
-  const detail = v === 'not checked' ? (reasons[row.id] || 'no scenario') : failed.slice(0, 3).map(c => `[${c.variant}] ${c.name}: ${c.note}`.slice(0, 220)).join(' · ');
-  lines.push(`| ${row.id} | ${row.status} | ${v} | ${baseDir ? verdict(was.get(row.id), 'base') + ' | ' : ''}${judged.length - failed.length}/${judged.length} | ${detail.replace(/\|/g, '/')} |`);
+  // A failed check that fails the same way on the base commit was there before this work.
+  const baseFailed = new Set((was.get(row.id) || []).filter(c => c.ok === false && c.kind !== 'motion').map(c => c.name));
+  const uniq = []; for (const c of failed) { const hit = uniq.find(u => u.name === c.name); if (hit) hit.variants.push(c.variant); else uniq.push({ ...c, variants: [c.variant] }); }
+  const passedNames = [...new Set(checks.filter(c => c.ok === true).map(c => c.name.replace(/: (motion plays|length within .*|reduced motion shows the final state at once)$/, '')))];
+  const detail = v === 'not checked' ? (reasons[row.id] || 'no scenario') : uniq.length ? uniq.slice(0, 3).map(c => `${baseFailed.has(c.name) ? '(same on base) ' : ''}[${c.variants.join(',')}] ${c.name}: ${c.note}`.slice(0, 260)).join(' · ') : passedNames.slice(0, 4).join('; ').slice(0, 260);
+  const proof = (failed[0] || checks.find(c => c.evidence && c.evidence.length) || {}).evidence || [];
+  const shown = proof.filter(Boolean)[Math.min(1, Math.max(0, proof.filter(Boolean).length - 1))] || '';
+  lines.push(`| ${row.id} | ${row.status} | ${v} | ${baseDir ? verdict(was.get(row.id), 'base') + ' | ' : ''}${judged.length - failed.length}/${judged.length} | ${detail.replace(/\|/g, '/')} | ${shown} |`);
 }
 lines.push('', `Totals: ${Object.entries(tally).map(([k, n]) => `${k} ${n}`).join(', ')}`, '');
 // Timing numbers side by side.

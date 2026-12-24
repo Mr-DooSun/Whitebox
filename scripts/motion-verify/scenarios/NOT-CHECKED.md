@@ -17,9 +17,10 @@ Read by `report.js` for the "not checked" lines. One row per reason.
 | CHAT-05, CHAT-10, CHAT-13, CHAT-24 | Empty/failed log, tool detail loading, background-work card, button saving state: not scripted |
 | POP-11 | Needs a popup page that fails to load |
 | TRAY-09 | Language and theme are applied before the popover opens; only the dark run and the light run are compared by screenshot |
-| TRAY-07 (nothing running) | The popover only exists while something runs; the dot is recorded while one terminal runs, the "nothing running" look is not reached |
 | DET-01, DET-02, DET-06 | Native window motion and the tear-off picture need a real pointer drag past the window edge on a visible window |
 | DET-03, DET-08 | Terminal gone / reconnecting in a pulled-out window: not scripted yet |
 | PHONE-06, PHONE-07, PHONE-08, PHONE-09, PHONE-15, PHONE-16, PHONE-17, PHONE-18 | Offline notice, new session, other computers, install and notification buttons, question box, upload: not scripted yet, or need Tailscale / HTTPS / a real phone |
 | PHONE-21 | On-screen keyboard and finger scrolling exist only on a real phone |
 | all rows | Windows, a real phone browser (Safari), the real menu-bar icon, system notifications and window focus are outside this harness: the test windows are invisible and unfocusable on macOS |
+| SIDE-18 (empty again), WS-18, PHONE-04, PHONE-05, PHONE-20, TRAY-04, POP-06, CHAT-07, TRASH-06 | Not scripted: state text or colour changes that need states the fake CLI does not produce here |
+| WS-15 | An error banner needs a failing operation; none can be caused safely in the real app |
