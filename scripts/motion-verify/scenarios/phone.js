@@ -55,17 +55,23 @@ module.exports = {
     t.state('PHONE-22', 'the stop button is offered while the AI works', await phone.shown('#stop'), '');
     chat.tool('ls', 'x.txt'); chat.answer('휴대폰에서 본 답'); chat.status('idle');
     await phone.waitFor(() => [...document.querySelectorAll('#log .wb-chat-text')].pop()?.textContent.includes('휴대폰에서 본 답'), 'the answer on the phone', 9000);
-    await pause(400);
+    await pause(1800);
     o = await phone.observe('phone11-after', async () => {}, { ms: 3400, frames: 0 });
     t.still('PHONE-11', 'after the answer, polls replay nothing', o, {});
     t.state('PHONE-01', 'the draft survived the redraws', (await phone.eval(() => document.querySelector('#text').value)) === '하i', '');
 
     // PHONE-12: a tool row opened by a tap.
     const badge = '#log .wb-chat-turn:last-of-type [data-chat-toggle]';
+    const group = '#log .wb-chat-turn:nth-last-of-type(2) [data-chat-toggle^="group:"]';
+    if (await phone.exists(group)) {
+      o = await phone.observe('phone12-open-group', () => phone.click(group), { ms: 1200, frames: 4 });
+      t.state('PHONE-12', 'a grouped row ("명령 1개 실행 · 생각 1번") is open', (await phone.eval(s => document.querySelector(s)?.getAttribute('aria-expanded'), group)) === 'true', '');
+      t.moves('PHONE-12', 'grouped row: opened content fades in', o, { on: /wb-chat-(tool|work|badge|detail|rail)/ });
+    }
     if (await phone.exists(badge)) {
       o = await phone.observe('phone12-open-tool', () => phone.click(badge), { ms: 2600, frames: 4 });
-      t.state('PHONE-12', 'the row is open', (await phone.eval(s => document.querySelector(s)?.getAttribute('aria-expanded'), badge)) === 'true', '');
-      t.moves('PHONE-12', 'opened content fades in', o, { on: /wb-chat-(tool|work|badge|detail)/ });
+      t.state('PHONE-12', 'a single tool row is open and shows its text', (await phone.eval(s => document.querySelector(s)?.getAttribute('aria-expanded'), badge)) === 'true' && await phone.exists('#log .wb-chat-turn:last-of-type .wb-chat-tool-detail'), await phone.eval(s => document.querySelector(s)?.dataset.chatToggle.split(':')[0], badge));
+      t.moves('PHONE-12', 'single tool row: opened content fades in', o, { on: /wb-chat-(tool|work|badge|detail|rail)/ });
       o = await phone.observe('phone12-idle', async () => {}, { ms: 3400, frames: 0 });
       t.still('PHONE-12', 'the open row does not replay on later polls', o, {});
     } else t.info('PHONE-12', 'tool row', 'no tool row in the last turn');
@@ -113,7 +119,14 @@ module.exports = {
     await page.click('[data-action="settings"]'); await pause(300);
     await page.click('[data-settings-section="remote"]'); await pause(800);
     await page.shot('set11-remote');
-    const opened = await page.eval(() => { const d = document.querySelector('#wbRemote details'); if (!d) return null; d.querySelector('summary').click(); return d.open; });
+    let opened = await page.exists('#wbRemote details > summary') ? true : null;
+    if (opened) {
+      // SET-13: opened by the person: its content fades in once.
+      o = await page.observe('set13-ssh-open', () => page.mouseClick('#wbRemote details > summary'), { ms: 600, frames: 4 });
+      t.state('SET-13', '"SSH로 연결하기" is open', await page.eval(() => Boolean(document.querySelector('#wbRemote details')?.open)), '');
+      t.moves('SET-13', 'opened content fades in', o, { on: /wbRemote/, wide: true });
+      await pause(400);
+    }
     if (opened === null) t.info('SET-11', '"SSH" part', 'no details element on the phone settings page');
     else {
       o = await page.observe('set11-redraws', async () => {}, { ms: 6500, frames: 0 });

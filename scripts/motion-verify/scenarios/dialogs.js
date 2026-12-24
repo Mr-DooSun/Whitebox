@@ -39,14 +39,14 @@ module.exports = {
     o = await page.observe('set05-switch', () => page.click('#wbAttentionEnabled'), { ms: 520, frames: 4 });
     await page.waitFor(w => document.querySelector('#wbAttentionEnabled').checked !== w, 'the switch changed', 5000, was).catch(() => {});
     t.state('SET-05', 'the switch changed', (await page.eval(() => document.querySelector('#wbAttentionEnabled').checked)) !== was, '');
-    t.moves('SET-05', 'the knob slides', o, { on: /wb-setting-switch/, min: 60 });
+    t.moves('SET-05', 'the knob slides', o, { on: /wb-setting-switch|wbAttentionEnabled/, min: 60, wide: true });
     t.info('SET-07', 'note after a change', await page.text('#wbSettingsSaved'));
     o = await page.observe('set05-switch-back', () => page.click('#wbAttentionEnabled'), { ms: 520, frames: 0 });
     await pause(300);
 
     // SET-03 / BTN-01: hover colour on a section button. BTN-04: focus ring is immediate.
     o = await page.observe('set03-hover', () => page.hover('[data-settings-section="shortcuts"]'), { ms: 360, frames: 2 });
-    t.moves('SET-03', 'hovered section colour', o, { on: /data-settings-section|wb-settings-nav/, min: 60 });
+    t.moves('SET-03', 'hovered section colour', o, { on: /data-settings-section|wb-settings-nav/, min: 60, wide: true });
     await park(page);
     o = await page.observe('btn04-tab', () => page.key('Tab'), { ms: 360, frames: 2 });
     t.still('BTN-04', 'the keyboard focus ring appears at once', o, { allow: /color|background/ });
@@ -55,7 +55,7 @@ module.exports = {
     const done = await page.eval(() => window.__mv.rect('#wbSettingsDone button'));
     await page.moveTo(done.cx, done.cy); await pause(250);
     o = await page.observe('btn02-pressed', () => page.press(done.cx, done.cy), { ms: 360, frames: 3 });
-    t.moves('BTN-02', 'a dialog button sinks when pressed', o, { on: /wbSettingsDone/, min: 60, also: found => t.calm('BTN-02', 'pressed uses scale or transform', found.some(a => /scale|transform/.test(a.name + a.props.join())), found.map(a => a.name || a.props.join('+')).join('; ')) });
+    t.moves('BTN-02', 'a dialog button sinks when pressed', o, { on: /wbSettingsDone/, min: 60, wide: true, also: found => t.calm('BTN-02', 'pressed uses scale or transform', found.some(a => /scale|transform/.test(a.name + a.props.join())), found.map(a => a.name || a.props.join('+')).join('; ')) });
     await page.moveTo(900, 40); await page.release(900, 40); await pause(200);
 
     // Escape closes at once; clicks pass through at once; rapid open/close ends closed.
@@ -110,6 +110,12 @@ module.exports = {
     t.moves('TRASH-01', 'trash opens', o, { on: /dialog#wbTrash/ });
     o = await page.observe('trash-idle', async () => {}, { ms: 1500, frames: 0 });
     t.still('TRASH-02', 'the open trash does not replay anything while it is redrawn', o, { on: /wbTrash/ });
+    // TRASH-06: archived text opened by the person.
+    if (await page.exists('#wbTrashList details > summary')) {
+      o = await page.observe('trash06-details', () => page.mouseClick('#wbTrashList details > summary'), { ms: 520, frames: 4 });
+      t.state('TRASH-06', 'the archived part is open', await page.eval(() => Boolean(document.querySelector('#wbTrashList details')?.open)), '');
+      t.moves('TRASH-06', 'opened content fades in', o, { on: /wbTrash|wb-trash|details|pre|wb-archive/ });
+    } else t.info('TRASH-06', 'archived text', 'no <details> in the trash rows of a plain shell');
     o = await page.observe('trash02-purge-one', async () => { await page.click('#wbTrashList [data-purge-instance]'); await new Promise(r => setTimeout(r, 150)); if (await page.eval(() => Boolean(document.querySelector('#wbClose')?.open))) { await page.click('#wbClose button[value="close"]'); } }, { ms: 1500 });
     await page.waitFor(() => document.querySelectorAll('#wbTrashList .wb-trash-row').length === 1, 'one left', 15000).catch(() => {});
     t.state('TRASH-02', 'one row is removed, the trash stays open', (await page.eval(() => document.querySelectorAll('#wbTrashList .wb-trash-row').length)) === 1 && await open(page, '#wbTrash'), await page.text('#wbTrashNotice'));

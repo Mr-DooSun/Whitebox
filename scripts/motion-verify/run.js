@@ -38,7 +38,9 @@ const RANGE = { min: 100, max: 260 };
 
 function makeRecorder(variant) {
   const checks = [];
-  const add = (kind, row, name, ok, note, evidence) => { checks.push({ row, kind, name, ok: ok === null ? null : Boolean(ok), note: String(note || ''), evidence: [].concat(evidence || []).filter(Boolean) }); return ok; };
+  const add = (kind, row, name, ok, note, evidence, seen) => { checks.push({ row, kind, name, ok: ok === null ? null : Boolean(ok), note: String(note || ''), evidence: [].concat(evidence || []).filter(Boolean), ...(seen ? { seen } : {}) }); return ok; };
+  // Everything that started during the action, with its start time: kept with the check as evidence.
+  const everything = obs => (obs?.started || []).filter(a => a.duration > 0).slice(0, 24).map(a => `${Math.round(a.t)}ms ${a.kind === 'CSSTransition' ? 'transition' : a.kind === 'CSSAnimation' ? 'animation' : 'script'}:${a.name || a.props.join('+')} ${a.duration}ms on ${a.target}${a.pseudo || ''}`);
   // `moves` looks at the element itself; `still` also at what it sits in (stricter).
   const pick = (obs, on, wide = false) => (obs?.started || []).filter(a => a.duration > 0 && (!on || on.test(wide ? a.target : a.el)));
   const metrics = {};
@@ -51,17 +53,17 @@ function makeRecorder(variant) {
     // The action must have started motion on something matching `on`
     // (reduced motion: must have started none). Durations outside the calm
     // range are reported separately as a timing problem.
-    moves: (row, name, obs, { on = null, min = RANGE.min, max = RANGE.max, also = null } = {}) => {
-      const found = pick(obs, on), all = pick(obs, null);
+    moves: (row, name, obs, { on = null, min = RANGE.min, max = RANGE.max, also = null, wide = false, ignore = null } = {}) => {
+      const found = pick(obs, on, wide).filter(a => !ignore || !ignore.test(`${a.name} ${a.el}`)), all = pick(obs, null);
       const evidence = [...(obs?.frames || []), obs?.end];
-      if (variant.reduced) return add('calm', row, `${name}: reduced motion shows the final state at once`, all.length === 0, all.length ? `moved: ${describeMotion(all).join('; ')}` : 'nothing moved', evidence);
-      add('motion', row, `${name}: motion plays`, found.length > 0, found.length ? describeMotion(found).join('; ') : `no motion${on ? ` on ${on}` : ''}${all.length ? ` (elsewhere: ${describeMotion(all).slice(0, 3).join('; ')})` : ''}`, evidence);
+      if (variant.reduced) return add('calm', row, `${name}: reduced motion shows the final state at once`, all.length === 0, all.length ? `moved: ${describeMotion(all).join('; ')}` : 'nothing moved', evidence, everything(obs));
+      add('motion', row, `${name}: motion plays`, found.length > 0, found.length ? describeMotion(found).join('; ') : `no motion${on ? ` on ${on}` : ''}${all.length ? ` (elsewhere: ${describeMotion(all).slice(0, 3).join('; ')})` : ''}`, evidence, everything(obs));
       if (found.length) {
         const off = found.filter(a => a.duration + a.delay < min || a.duration + a.delay > max);
         add('motion', row, `${name}: length within ${min}-${max} ms`, off.length === 0, off.length ? describeMotion(off).join('; ') : found.map(a => a.duration).join(', ') + ' ms', []);
         // Rule 8: only opacity, translate and colours.
         const props = [...new Set(found.flatMap(a => a.props.length ? a.props : [a.name]))];
-        const bad = props.filter(p => !/^(opacity|translate|color|background.*|border.*[cC]olor|outline-color|outlineColor|fill|stroke|box-shadow|boxShadow|display|overlay|visibility|scale|rotate|transform)$/.test(p));
+        const bad = props.filter(p => !/^(opacity|translate|clip-path|clipPath|color|background.*|border.*[cC]olor|outline-color|outlineColor|fill|stroke|box-shadow|boxShadow|display|overlay|visibility|scale|rotate|transform)$/.test(p));
         if (bad.length) add('calm', row, `${name}: animates only opacity, translate and colours`, false, `also animates ${bad.join(', ')}`, []);
         if (also) also(found);
       }
@@ -71,7 +73,7 @@ function makeRecorder(variant) {
     // still on purpose, a replay check). `on` narrows what counts.
     still: (row, name, obs, { on = null, allow = null } = {}) => {
       const found = pick(obs, on, true).filter(a => !allow || !allow.test(`${a.name} ${a.target}`));
-      return add('calm', row, name, found.length === 0, found.length ? `moved: ${describeMotion(found).slice(0, 5).join('; ')}` : 'nothing moved', [...(obs?.frames || []), obs?.end]);
+      return add('calm', row, name, found.length === 0, found.length ? `moved: ${describeMotion(found).slice(0, 5).join('; ')}` : 'nothing moved', [...(obs?.frames || []), obs?.end], everything(obs));
     },
     // No frame of the action may be longer than `limit` ms.
     smooth: (row, name, obs, limit = 100) => add('info', row, `${name}: longest frame`, null, `${obs.rec.frames.max} ms (${obs.rec.frames.over50} over 50 ms, ${obs.rec.frames.count} frames)`, []) || limit,

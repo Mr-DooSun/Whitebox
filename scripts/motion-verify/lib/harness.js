@@ -113,7 +113,16 @@ async function openSocket(url) {
     if (msg.id && pending.has(msg.id)) { const p = pending.get(msg.id); pending.delete(msg.id); msg.error ? p.reject(new Error(`${p.method}: ${msg.error.message}`)) : p.resolve(msg.result); }
     else if (msg.method) for (const fn of listeners.get(msg.method) || []) fn(msg.params);
   });
-  const send = (method, params = {}) => new Promise((resolve, reject) => { const id = ++seq; pending.set(id, { resolve, reject, method }); socket.send(JSON.stringify({ id, method, params })); });
+  // A window that closes (an answered popup) must not leave a call waiting for ever.
+  let gone = false;
+  socket.addEventListener('close', () => { gone = true; for (const p of pending.values()) p.reject(new Error(`${p.method}: the window closed`)); pending.clear(); });
+  const send = (method, params = {}) => new Promise((resolve, reject) => {
+    if (gone) return reject(new Error(`${method}: the window closed`));
+    const id = ++seq;
+    const timer = setTimeout(() => { if (pending.delete(id)) reject(new Error(`${method}: no reply in 30 s`)); }, 30000);
+    pending.set(id, { resolve: value => { clearTimeout(timer); resolve(value); }, reject: error => { clearTimeout(timer); reject(error); }, method });
+    try { socket.send(JSON.stringify({ id, method, params })); } catch (error) { pending.delete(id); clearTimeout(timer); reject(error); }
+  });
   const on = (method, fn) => { if (!listeners.has(method)) listeners.set(method, []); listeners.get(method).push(fn); };
   const evaluate = async expression => {
     const result = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true, userGesture: true });
@@ -355,7 +364,7 @@ async function launchApp({ checkout, runDir, theme = 'dark', reduced = false, wi
     HOME: home, USER: os.userInfo().username, LOGNAME: os.userInfo().username, SHELL: '/bin/zsh',
     LANG: process.env.LANG || 'ko_KR.UTF-8', TMPDIR: shortTmp + '/',
     PATH: [...extraPath, '/opt/homebrew/bin', '/usr/bin', '/bin', '/usr/sbin', '/sbin'].join(':'),
-    WHITEBOX_TEST_INSTANCE: '1', WHITEBOX_BRIDGE_HOME: home, REPRO_APP_ROOT: checkout, DISABLE_AUTOUPDATER: '1', MV_RUN_DIR: runDir,
+    WHITEBOX_TEST_INSTANCE: '1', WHITEBOX_BRIDGE_HOME: home, REPRO_APP_ROOT: checkout, DISABLE_AUTOUPDATER: '1', MV_RUN_DIR: runDir, MV_REDUCED: reduced ? '1' : '0', MV_THEME: theme,
     // The phone page, if a scenario switches it on, listens on loopback only: no Tailscale, no other device.
     WHITEBOX_PHONE_WEB_HOST: '127.0.0.1', WHITEBOX_PHONE_WEB_PORT: String(await reservePort()),
     __CF_USER_TEXT_ENCODING: process.env.__CF_USER_TEXT_ENCODING || '', ...extraEnv,
@@ -395,7 +404,7 @@ async function launchApp({ checkout, runDir, theme = 'dark', reduced = false, wi
     };
     await cdp.send('Page.enable').catch(() => {});
     await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: true }).catch(() => {});
-    await cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: reduced ? 'reduce' : 'no-preference' }] });
+    await cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: reduced ? 'reduce' : 'no-preference' }, { name: 'prefers-color-scheme', value: theme }] });
     return makePage(cdp, path.join(runDir, 'shots'), shotLabel);
   };
   const waitWindow = async (test, label, timeoutMs = 15000) => {
@@ -412,7 +421,7 @@ async function launchApp({ checkout, runDir, theme = 'dark', reduced = false, wi
     sockets.push(cdp);
     await cdp.send('Page.enable').catch(() => {});
     await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: true }).catch(() => {});
-    await cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: reduced ? 'reduce' : 'no-preference' }] });
+    await cdp.send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: reduced ? 'reduce' : 'no-preference' }, { name: 'prefers-color-scheme', value: theme }] });
     if (metrics) { await cdp.send('Emulation.setDeviceMetricsOverride', metrics); await cdp.send('Emulation.setTouchEmulationEnabled', { enabled: Boolean(metrics.mobile) }).catch(() => {}); }
     const page = makePage(cdp, path.join(runDir, 'shots'), shotLabel);
     page.url = target.url;

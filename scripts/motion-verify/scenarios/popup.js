@@ -43,7 +43,10 @@ module.exports = {
     t.still('POP-03', 'an open popup plays nothing by itself', o, {});
 
     // POP-10: button hover.
-    o = await pop.observe('pop10-hover', () => pop.hover('.question-next'), { ms: 360, frames: 2 });
+    await pop.moveTo(2, 2); await pause(200);
+    const restColour = await pop.eval(() => getComputedStyle(document.querySelector('.question-deny')).backgroundColor);
+    o = await pop.observe('pop10-hover', () => pop.hover('.question-deny'), { ms: 360, frames: 2 });
+    t.info('POP-10', 'hover colour', `${restColour} → ${await pop.eval(() => getComputedStyle(document.querySelector('.question-deny')).backgroundColor)}; :hover ${await pop.eval(() => document.querySelector('.question-deny').matches(':hover'))}`);
     t.moves('POP-10', 'button colour on hover', o, { on: /popup-button/, min: 60 });
 
     // POP-05: an option is picked; "기타" shows its field.
@@ -80,7 +83,7 @@ module.exports = {
     t.moves('POP-07', 'the message fades in', o, { on: /error|alert|popup-status|popup-message/ });
 
     // POP-06 / POP-08: answer; the window closes at once.
-    await pop.mouseClick('.popup-question:not([hidden]) .popup-option:nth-child(1)');
+    await pop.mouseClick('.popup-question:not([hidden]) .popup-option:nth-child(1)').catch(() => {});
     const t0 = Date.now();
     await pop.click('.question-submit').catch(() => {});
     let closedAfter = null;
@@ -98,12 +101,12 @@ module.exports = {
     for (const w of list) { const p = await app.windowPage(w.id, `popup-${w.id}`); const born2 = await p.sinceCreated().catch(() => null); await p.shot('pop09-stack'); const s = await fits(p); t.state('POP-09', `stacked popup ${w.id} fits its window and is fully drawn`, s.scroll <= s.inner + 1 && (await p.eval(() => getComputedStyle(document.querySelector('#popupCard')).opacity)) === '1', JSON.stringify(s)); void born2; }
     // Dismissing one: it goes at once, the other stays usable.
     const p0 = await app.windowPage(list[0].id, 'popup-deny');
-    await p0.click('.question-deny');
+    await p0.click('.question-deny').catch(() => {});
     for (let i = 0; i < 40 && (await popups()).length > 1; i++) await pause(50);
     await pause(500);
     const left = await popups();
     t.state('POP-08', 'a refused popup goes at once and the other stays', left.length === 1, JSON.stringify(left.map(w => w.bounds)));
-    if (left.length) { const p1 = await app.windowPage(left[0].id, 'popup-left'); await p1.mouseClick('.popup-option:nth-child(1)'); await p1.click('.question-submit'); }
+    if (left.length) { const p1 = await app.windowPage(left[0].id, 'popup-left'); await p1.mouseClick('.popup-option:nth-child(1)').catch(() => {}); await p1.click('.question-submit').catch(() => {}); }
     for (let i = 0; i < 60 && (await popups()).length; i++) await pause(50);
     t.state('POP-08', 'no popup window is left behind', (await popups()).length === 0, `${(await popups()).length} left; replies ${second.done} ${third.done}`);
   },

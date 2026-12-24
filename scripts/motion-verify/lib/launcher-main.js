@@ -68,7 +68,7 @@ void real;
 const attached = new Set();
 async function cdp(win, method, params) {
   const dbg = win.webContents.debugger;
-  if (!attached.has(win.id)) { dbg.attach('1.3'); attached.add(win.id); win.once('closed', () => attached.delete(win.id)); }
+  if (!attached.has(win.id)) { try { if (!dbg.isAttached()) dbg.attach('1.3'); } catch {} attached.add(win.id); win.once('closed', () => attached.delete(win.id)); }
   return dbg.sendCommand(method, params || {});
 }
 // Popup, popover and pulled-out windows start recording as soon as their page
@@ -76,6 +76,12 @@ async function cdp(win, method, params) {
 let probe = '';
 try { probe = fs.readFileSync(path.join(runDir, 'probe.js'), 'utf8'); } catch {}
 app.on('web-contents-created', (_event, contents) => {
+  // Windows created later (popup, popover, pulled-out, phone page) get the run's
+  // reduced-motion and colour-scheme setting before their page loads, as the OS setting would apply.
+  try {
+    contents.debugger.attach('1.3');
+    contents.debugger.sendCommand('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: process.env.MV_REDUCED === '1' ? 'reduce' : 'no-preference' }, { name: 'prefers-color-scheme', value: process.env.MV_THEME === 'light' ? 'light' : 'dark' }] }).catch(() => {});
+  } catch {}
   contents.on('dom-ready', () => {
     const url = contents.getURL();
     if (!probe || !/attention-popup|tray-popover|detached\.html/.test(url)) return;

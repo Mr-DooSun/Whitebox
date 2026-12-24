@@ -108,9 +108,14 @@ module.exports = {
     const place = await page.eval(s => Math.round(document.querySelector(s)?.getBoundingClientRect().top || -1), badge);
     o = await page.observe('chat09-open-tool', () => page.click(badge), { ms: 900, frames: 4 });
     t.state('CHAT-09', 'the row is open and stays where it was pressed', (await page.eval(s => document.querySelector(s)?.getAttribute('aria-expanded'), badge)) === 'true' && Math.abs((await page.eval(s => Math.round(document.querySelector(s).getBoundingClientRect().top), badge)) - place) <= 2, `top ${place} → ${await page.eval(s => Math.round(document.querySelector(s).getBoundingClientRect().top), badge)}`);
-    t.moves('CHAT-09', 'opened content fades in', o, { on: /wb-chat-(tool|work|badge|detail)/ });
+    t.moves('CHAT-09', 'opened content fades in', o, { on: /wb-chat-(tool|work|badge|detail|rail)/ });
     o = await page.observe('chat09-open-idle', async () => {}, { ms: 3200, frames: 0 });
     t.still('CHAT-09', 'an open row does not replay on later redraws', o, { on: /wb-chat/ });
+    {
+      // A single tool row (not a group) opened by the person.
+      const single = `${log} .wb-chat-turn [data-chat-toggle^="tool:"]`;
+      if (await page.exists(single)) { const s1 = await page.observe('chat09-open-single', () => page.click(single), { ms: 900, frames: 4 }); t.moves('CHAT-09', 'single tool row: opened content fades in', s1, { on: /wb-chat-(tool|work|badge|detail|rail)/ }); }
+    }
     for (let i = 0; i < 5; i++) { await page.click(badge); await pause(30); }
     await pause(400);
     t.state('CHAT-09', 'five quick presses end closed', (await page.eval(s => document.querySelector(s)?.getAttribute('aria-expanded'), badge)) === 'false', '', await page.shot('chat09-rapid-end'));
@@ -149,15 +154,32 @@ module.exports = {
     t.state('CHAT-20', 'a removed attachment is gone at once', (await page.eval(s => document.querySelectorAll(s + ' .wb-chat-file').length, pane)) === 1, '');
     await page.click(`${pane} [data-chat-unattach]`); await pause(200);
 
+    // CHAT-21: a file dragged over the chat.
+    {
+      const over = type => page.eval((s, kind) => { const data = new DataTransfer(); data.items.add(new File(['x'], 'drop.txt', { type: 'text/plain' })); const target = document.querySelector(s + ' .wb-chat'); target.dispatchEvent(new DragEvent(kind, { bubbles: true, cancelable: true, dataTransfer: data })); }, pane, type);
+      o = await page.observe('chat21-drag-over', async () => { await over('dragenter'); await over('dragover'); }, { ms: 520, frames: 4 });
+      const shown = await page.shown(`${pane} .wb-chat-drop`);
+      t.info('CHAT-21', 'drop note while a file is dragged over', shown ? 'shown' : 'not shown by a scripted drag event');
+      if (shown) { t.moves('CHAT-21', 'drop note fades in', o, { on: /wb-chat-drop/ }); await over('dragleave'); await page.eval(s => { const d = document.querySelector(s + ' .wb-chat-drop'); if (d && !d.hidden) document.querySelector(s + ' .wb-chat').dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: new DataTransfer() })); }, pane); await pause(200); t.state('CHAT-21', 'the note goes when the drag ends', !(await page.shown(`${pane} .wb-chat-drop`)) || (await page.eval(s => getComputedStyle(document.querySelector(s + ' .wb-chat-drop')).pointerEvents, pane)) === 'none', ''); }
+    }
+
     // CHAT-16: a question card (the fake CLI shows a menu on its screen).
     chat.screen('☐ Fruit\n\nWhich fruit do you like?\n\n❯ 1. Apple\n  2. Banana\n\nEnter to select · Esc to cancel');
     o = await page.observe('chat16-question', async () => { await page.waitFor(s => window.__mv.shown(s + ' .wb-chat-q'), 'the question card', 10000, pane); }, { ms: 4200, frames: 5 });
     const card = await page.shown(`${pane} .wb-chat-q`);
     t.state('CHAT-16', 'the question card is shown', card, await page.eval(s => document.querySelector(s + ' .wb-chat-q')?.textContent.replace(/\s+/g, ' ').slice(0, 80) || '', pane), await page.shot('chat16-card'));
     if (card) {
-      t.moves('CHAT-16', 'question card arrives', o, { on: /wb-chat-q/ });
+      t.moves('CHAT-16', 'question card arrives', o, { on: /wb-chat-(q|notice)/ });
       o = await page.observe('chat16-idle', async () => {}, { ms: 3200, frames: 0 });
       t.still('CHAT-16', 'the open card does not replay on redraws', o, { on: /wb-chat-q/ });
+      // CHAT-17: a choice is pressed: immediate, nothing moves, the key reaches the CLI.
+      const choice = `${pane} .wb-chat-q [data-chat-choice], ${pane} .wb-chat-q [data-chat-key]`;
+      if (await page.exists(choice)) {
+        const keysBefore = chat.keys().length;
+        o = await page.observe('chat17-choice', () => page.click(choice), { ms: 600, frames: 3 });
+        t.still('CHAT-17', 'pressing a choice slides or fades nothing', o, { on: /wb-chat-q/, allow: /color|background|border|shadow/ });
+        t.info('CHAT-17', 'after the press', JSON.stringify({ keysSeenByCli: chat.keys().length - keysBefore, cardShown: await page.shown(`${pane} .wb-chat-q`) }));
+      }
       chat.screen('');
       o = await page.observe('chat16-answered', async () => { await page.waitFor(s => !window.__mv.shown(s + ' .wb-chat-q'), 'card gone', 8000, pane); }, { ms: 3000, frames: 3, track: [`${pane} .wb-chat-q`] });
       const fading = o.rec.track[0].samples.filter(s => !s.gone && s.vis && s.o > 0 && s.o < 1).length;

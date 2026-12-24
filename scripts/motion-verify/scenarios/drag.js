@@ -8,7 +8,6 @@ module.exports = {
   async run({ page, ws, t, pause }) {
     const a = await ws.activeId();
     const b = await ws.newShell();
-    const c = await ws.newShell();
     await park(page);
     const rect = sel => page.eval(s => window.__mv.rect(s), sel);
     const dragging = () => page.eval(() => document.querySelector('#terminalWorkspace').classList.contains('is-dragging-terminal'));
@@ -19,6 +18,29 @@ module.exports = {
       return row;
     };
     const layout = async () => JSON.stringify((await ws.state()).spaces[0].tabs.map(tab => tab.layout));
+
+    // WS-05: two panes of the same size change places: they slide (a pane whose size changes is simply there).
+    {
+      const ra0 = await rect(paneSel(a)), rb0 = await rect(paneSel(b));
+      await start(b);
+      let marked = '';
+      for (let i = 0; i < 25 && marked !== 'left'; i++) { await page.drag(ra0.x + ra0.w * 0.12 + (i % 4), ra0.cy + (i % 4)); await pause(40); marked = await page.eval(s => document.querySelector(s)?.dataset.dropDirection || '', paneSel(a)); }
+      const swap = await page.observe('ws05-swap', () => page.release(ra0.x + ra0.w * 0.12 + 2, ra0.cy + 2), { ms: 700, frames: 6, track: [paneSel(a), paneSel(b)] });
+      await pause(300);
+      const ra1 = await rect(paneSel(a)), rb1 = await rect(paneSel(b));
+      const swapped = rb1.cx < ra1.cx && ra0.cx < rb0.cx, sameSize = Math.abs(ra1.w - ra0.w) < 2 && Math.abs(rb1.w - rb0.w) < 2;
+      t.state('WS-05', 'two side-by-side panes changed places by a drop', swapped, `before a ${Math.round(ra0.cx)}, b ${Math.round(rb0.cx)}; after a ${Math.round(ra1.cx)}, b ${Math.round(rb1.cx)}; same size ${sameSize}`);
+      if (swapped && sameSize) {
+        t.moves('WS-05', 'same-size panes slide to their new place', swap, { on: /section#wbPane|wb-pane\b/, also: found => t.calm('WS-05', 'the slide uses translate, not size', found.every(x => !/width|height|flex|inset|grid/.test(x.name + x.props.join())), found.map(x => x.name || x.props.join('+')).join('; ')) });
+        const seen = [0, 1].map(i => new Set(swap.rec.track[i].samples.filter(x => !x.gone && x.vis).map(x => `${x.w}x${x.h}`)).size);
+        t.calm('WS-05', 'neither terminal changes size during the slide', seen.every(n => n <= 1), `sizes seen: ${seen.join(', ')}`);
+      } else t.info('WS-05', 'slide', 'not judged: the panes did not swap at the same size');
+      await ws.typeInto(b, 'echo after-swap-$((5+5))\r');
+      await page.waitFor(i => window.__mv.text(i).includes('after-swap-10'), 'typing after the swap', 8000, b);
+      t.state('WS-05', 'the moved terminal takes typing right after the move', true, '');
+    }
+    const c = await ws.newShell();
+    await park(page);
 
     // DRAG-02: the ghost.
     const before = await layout();
@@ -62,7 +84,7 @@ module.exports = {
     const ra = await rect(paneSel(a)), rc = await rect(paneSel(c));
     t.state('DRAG-05', 'the dropped terminal is left of the target pane', rc && ra && rc.cx < ra.cx, `dropped centre ${Math.round(rc?.cx)}, target ${Math.round(ra?.cx)}`);
     t.state('DRAG-05', 'the drag is over: no copy, no marks', !(await dragging()) && !(await page.exists('.wb-drag-ghost')) && !(await page.exists('[data-drop-label]')), '');
-    t.moves('WS-05', 'panes slide to their new place', o, { on: /section#wbPane|wb-pane\b/, also: found => t.calm('WS-05', 'the slide uses translate, not size', found.every(x => !/width|height|flex|inset|grid/.test(x.name + x.props.join())), found.map(x => x.name || x.props.join('+')).join('; ')) });
+    t.info('WS-05', 'drop that changes pane sizes (panes are simply there)', (o.started || []).filter(x => x.duration > 0 && /wbPane|wb-pane/.test(x.el)).map(x => `${x.name || x.props.join('+')} ${x.duration}ms`).join('; ') || 'no pane motion');
     const widths = [0, 1, 2].map(i => new Set(o.rec.track[i].samples.filter(s => !s.gone && s.vis).map(s => s.w)).size);
     t.calm('WS-05', 'every terminal takes its final size once during the move', widths.every(n => n <= 2), `sizes seen per pane: ${widths.join(', ')}`);
 
@@ -79,6 +101,7 @@ module.exports = {
     const g = await rect('.wb-group-new');
     if (!g || !g.w) { t.state('DRAG-04', 'the "새 그룹" row is offered while dragging', false, 'not shown'); await page.key('Escape'); await page.release(10, 10); return; }
     o = await page.observe('drag04-over-new-group', async () => { for (let i = 0; i < 6; i++) { await page.drag(g.cx + i, g.cy); await pause(30); } }, { ms: 420, frames: 3 });
+    for (let i = 0; i < 20 && !(await page.eval(() => document.querySelector('.wb-group-new')?.dataset.dropLabel || '')); i++) { await page.drag(g.cx + (i % 5), g.cy + (i % 2)); await pause(40); }
     t.state('DRAG-04', 'the "새 그룹" row is marked as the drop place', (await page.eval(() => document.querySelector('.wb-group-new')?.dataset.dropLabel || '')).length > 0, '');
     t.moves('DRAG-04', 'the drop row changes colour', o, { on: /wb-group-new/, min: 60 });
     o = await page.observe('side07-group-born', () => page.release(g.cx + 5, g.cy), { ms: 900, track: ['#wbGroups .wb-group-row'] });
@@ -86,7 +109,7 @@ module.exports = {
     const groupRow = await page.exists('#wbGroups .wb-group-row');
     t.state('SIDE-09', 'the group section shows the new group', groupRow && await page.shown('#wbGroups'), await page.eval(() => document.querySelector('#wbGroups .wb-group-row')?.textContent.replace(/\s+/g, ' ').slice(0, 60) || ''), await page.shot('side09-group'));
     if (!groupRow) return;
-    t.moves('SIDE-09', 'the group section arrives with its first group', o, { on: /wbGroups|wb-group/, max: 1200 });
+    t.moves('SIDE-09', 'the group section arrives with its first group', o, { on: /wbGroups|wb-group/, max: 1200, ignore: /born/, wide: true });
     t.info('SIDE-07', 'born highlight', JSON.stringify(await page.eval(() => ({ born: Boolean(document.querySelector('.wb-group-row.is-born')), text: document.querySelector('.wb-group-row')?.textContent.replace(/\s+/g, ' ').slice(0, 60) }))));
     // SIDE-07: the "그룹이 생겼어요" highlight goes on through a redraw instead of starting over.
     {
@@ -101,9 +124,32 @@ module.exports = {
     t.moves('SIDE-11', 'group menu arrives', o, { on: /wb-group-menu/ });
     o = await page.observe('side11-idle', async () => {}, { ms: 1300, frames: 0 });
     t.still('SIDE-11', 'the open menu does not replay on redraws', o, { on: /wb-group/ });
+    // SIDE-10: the name field opens with the cursor in it; typing starts at once.
+    if (await page.exists('[data-group-rename]')) {
+      o = await page.observe('side10-rename', () => page.click('[data-group-rename]'), { ms: 420, frames: 3 });
+      await page.type('Z');
+      const field = await page.eval(() => { const el = document.activeElement; return { tag: el?.tagName, value: el?.value || '', inGroups: Boolean(el?.closest('#wbGroups')) }; });
+      t.state('SIDE-10', 'the name field has the cursor and takes typing at once', field.tag === 'INPUT' && field.inGroups && /Z/.test(field.value), JSON.stringify(field), o.frames);
+      t.still('SIDE-10', 'the name field appears without motion', o, { on: /wb-group/, allow: /color|background|border|shadow/ });
+      await page.key('Escape'); await pause(200);
+      t.state('SIDE-10', 'Escape leaves the name as it was', !(await page.eval(() => document.activeElement?.tagName === 'INPUT' && Boolean(document.activeElement.closest('#wbGroups')))), await page.eval(() => document.querySelector('#wbGroups .wb-group-row')?.textContent.replace(/\s+/g, ' ').slice(0, 40) || ''));
+      if (!(await page.exists('.wb-group-menu'))) { await page.click('[data-group-menu]'); await pause(200); }
+    }
     await page.eval(() => document.querySelector('#wbCanvas').dispatchEvent(new MouseEvent('click', { bubbles: true })));
     await page.mouseClick('.wb-topbar .wb-breadcrumbs');
     await pause(150);
     t.state('SIDE-11', 'a click elsewhere closes the menu at once', !(await page.exists('.wb-group-menu')), '');
+    // SIDE-08: the group is deleted: gone at once.
+    await page.click('[data-group-menu]'); await pause(200);
+    const del = await page.eval(() => { const b = [...document.querySelectorAll('.wb-group-menu button')].find(x => !x.dataset.groupRename); if (!b) return ''; b.setAttribute('data-mv-delete', ''); return b.textContent.trim(); });
+    if (del) {
+      o = await page.observe('side08-group-removed', () => page.click('[data-mv-delete]'), { ms: 700, frames: 4, track: ['#wbGroups .wb-group-row'] });
+      await pause(300);
+      if (await page.eval(() => Boolean(document.querySelector('dialog[open]')))) t.info('SIDE-08', 'removing asks first', await page.eval(() => document.querySelector('dialog[open]').id));
+      const half = o.rec.track[0].samples.filter(x => !x.gone && x.vis && x.o > 0 && x.o < 1).length;
+      t.state('SIDE-08', `"${del}" removes the group from the list`, !(await page.exists('#wbGroups .wb-group-row')), '', await page.shot('side08-removed'));
+      t.calm('SIDE-08', 'the removed group is not kept on screen to fade out', half === 0, `${half} half-visible frames`);
+      t.state('SIDE-09', 'the group section leaves with its last group', !(await page.shown('#wbGroups .wb-group-list .wb-group-row')), '');
+    } else t.info('SIDE-08', 'delete entry', 'not found in the group menu');
   },
 };

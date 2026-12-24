@@ -28,7 +28,7 @@ module.exports = {
     o = await page.observe('side01-open', () => page.click('[data-toggle-project]'), { ms: 520 });
     t.state('SIDE-01', 'opened again: rows are back', await page.shown('.wb-instance-row'), '');
     t.moves('SIDE-01', 'project opened: panels arrive', o, { on: /wb-panel-group|wb-project-terminals|wb-instance|wb-project\b/ });
-    t.moves('SIDE-01', 'project opened: chevron turns', o, { on: /wb-project-toggle/ });
+    t.moves('SIDE-01', 'project opened: chevron turns', o, { on: /wb-project-toggle/, wide: true });
     // Rapid repeats end in the right state.
     await page.eval(async () => { const b = () => document.querySelector('[data-toggle-project]'); for (let i = 0; i < 7; i++) { b().click(); await new Promise(r => setTimeout(r, 25)); } });
     await pause(500);
@@ -48,7 +48,14 @@ module.exports = {
 
     // SIDE-13: a panel is added to a project.
     const projectB = await page.eval(() => window.WhiteboxWorkspace.getState().spaces[1].id);
-    o = await page.observe('side13-panel-added', () => page.click(`[data-new-panel="${projectB}"]`), { ms: 1500 });
+    o = await page.observe('side13-panel-added', () => page.click(`[data-new-panel="${projectB}"]`), { ms: 1500, frames: 8, track: ['#wbCanvas .wb-creating', '#wbSpaces [aria-busy="true"]'] });
+    {
+      // WS-02 / SIDE-13: what is on screen while the panel is being created.
+      const creating = o.rec.track[0].samples.filter(x => !x.gone && x.vis), placeholder = o.rec.track[1].samples.filter(x => !x.gone && x.vis);
+      t.info('WS-02', '"패널 생성 중…" while the panel was created', creating.length ? `on screen for ${creating.length} frames, opacity ${[...new Set(creating.map(x => x.o))].slice(0, 6).join(' → ')}` : 'never on screen in this run (the panel connected within a frame)');
+      t.info('SIDE-13', '"터미널 연결 중…" placeholder row', placeholder.length ? `on screen for ${placeholder.length} frames, opacity ${[...new Set(placeholder.map(x => x.o))].slice(0, 6).join(' → ')}` : 'never on screen in this run');
+      if (creating.length) { const starts = (o.started || []).filter(x => x.duration > 0 && /wb-creating|wb-empty/.test(x.el)); t.calm('WS-02', '"패널 생성 중…" fades in at most once', starts.filter(x => /opacity/.test(x.name + x.props.join())).length <= 1, `${starts.length} motions`); }
+    }
     await page.waitFor(() => window.WhiteboxWorkspace.getState().spaces[1].tabs.length === 2, 'second panel', 20000);
     t.moves('SIDE-13', 'panel added', o, { on: /wb-panel-group|wb-project-terminals|wb-instance/ });
     await pause(1500);
