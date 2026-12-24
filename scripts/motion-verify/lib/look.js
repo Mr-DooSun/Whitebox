@@ -39,8 +39,8 @@ const hitReal = (page, x, y) => page.eval((px, py) => { const n = document.eleme
 // Pictures of leaving things (rule 5): body children with a shadow root that are inert.
 // Start before an action; `picturesSeen` tells how many there were, how long each stayed,
 // how many at the same time, and whether a click at its place would have reached the real page.
-const picturesStart = page => page.eval(() => {
-  window.__mvPic?.stop();
+const picturesStart = (page, key = '__mvPic') => page.eval(key => {
+  window[key]?.stop();
   const isPic = n => n.nodeType === 1 && n.parentElement === document.body && Boolean(n.shadowRoot) && n.inert;
   const rec = { t0: performance.now(), list: [], most: 0, live: new Map() };
   const rectOf = n => { const inner = n.shadowRoot && [...n.shadowRoot.children].find(x => x.tagName !== 'STYLE'); const r = (inner || n).getBoundingClientRect(); return { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) }; };
@@ -53,9 +53,9 @@ const picturesStart = page => page.eval(() => {
   mo.observe(document.body, { childList: true });
   for (const n of document.body.children) if (isPic(n)) add(n);
   rec.stop = () => mo.disconnect();
-  window.__mvPic = rec; return true;
-});
-const picturesSeen = page => page.eval(() => { const r = window.__mvPic; if (!r) return null; const now = Math.round(performance.now() - r.t0); return { now, most: r.most, left: r.live.size, list: r.list.map(x => ({ ...x, stayed: (x.gone === null ? now : x.gone) - x.at })) }; });
+  window[key] = rec; return true;
+}, key);
+const picturesSeen = (page, key = '__mvPic') => page.eval(key => { const r = window[key]; if (!r) return null; const now = Math.round(performance.now() - r.t0); return { now, most: r.most, left: r.live.size, list: r.list.map(x => ({ ...x, stayed: (x.gone === null ? now : x.gone) - x.at })) }; }, key);
 const picturesText = seen => (seen && seen.list.length ? seen.list.map(x => `"${x.what}" ${x.rect.w}x${x.rect.h} at ${x.at} ms for ${x.stayed} ms${x.gone === null ? ' (STILL THERE)' : ''}${x.hitIsPicture ? ' TAKES THE CLICK' : ''}`).join('; ') : 'no picture');
 // A picture is fine when it never takes a click, is gone within `maxMs`, and nothing is shown twice at the same place.
 function picturesOk(seen, { maxMs = 400, max = 99 } = {}) {

@@ -20,6 +20,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const look = require('./lib/look');
 const { launchApp, workspaceApi, describeMotion, pause } = require('./lib/harness');
 
 const args = process.argv.slice(2);
@@ -94,10 +95,21 @@ async function runOne(scenario, variantName) {
     result.sha = app.sha; result.version = app.version; result.health = app.health;
     const limit = (scenario.timeoutSec || 150) * 1000;
     let timer;
+    // Rule 5 over the whole scenario, in the main window: every picture of a leaving thing is watched.
+    await look.picturesStart(app.page, '__mvAll').catch(() => {});
     await Promise.race([
       scenario.run({ app, page: app.page, ws: workspaceApi(app.page), t, variant, pause }),
       new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`scenario timed out (${limit / 1000}s)`)), limit); }),
     ]).finally(() => clearTimeout(timer));
+    try {
+      await pause(1100);
+      const seen = await look.picturesSeen(app.page, '__mvAll'), left = await look.leftovers(app.page);
+      if (seen) {
+        if (variant.reduced) t.calm('RULE-5', 'whole scenario, reduced motion: no picture of a leaving thing was drawn', seen.list.length === 0, look.picturesText(seen).slice(0, 600));
+        else t.calm('RULE-5', `whole scenario: none of the ${seen.list.length} pictures of leaving things took a click, stayed over 700 ms or was there twice`, look.picturesOk(seen, { maxMs: 700 }), seen.list.filter(x => x.hitIsPicture || x.stayed > 700 || x.gone === null).map(x => `"${x.what}" ${x.rect.w}x${x.rect.h} for ${x.stayed} ms${x.hitIsPicture ? ' TAKES THE CLICK' : ''}`).join('; ').slice(0, 600) || `longest ${Math.max(0, ...seen.list.map(x => x.stayed))} ms, most at once ${seen.most}`);
+        t.calm('RULE-5', 'whole scenario: after 1 s of rest nothing finite is running and no picture is left', look.clean(left), JSON.stringify(left).slice(0, 500));
+      }
+    } catch {}
   } catch (error) {
     result.error = String(error && error.stack || error).slice(0, 1500);
     try { if (app) result.errorShot = await app.page.shot('harness-error'); } catch {}
