@@ -35,3 +35,15 @@ place of chosen elements, without knowing how the motion was built.
 Limits: macOS only; invisible windows; no Windows, no real phone browser, no
 real menu-bar icon, notifications or window focus; the fake CLI is not a real
 AI. Rows not covered are listed with reasons in `scenarios/NOT-CHECKED.md`.
+
+## Fixture scenarios (`scenarios/fx-*.js`)
+
+Rows the real app cannot be put into safely are driven in the real pages with
+stand-in answers. `lib/fixture.js` asks the launcher to hold back, replace,
+fail or change the answer of one main-process channel, or to push an event to a
+page; `lib/phone-standin.js` serves the real phone page files from a stand-in
+computer on loopback. A scenario with `fixture: true` is reported as
+`pass (fixture)`, apart from a pass in the real app. Update rows only receive a
+pushed `app:update-state`; the update channels and `clipboard:write` are
+answered by stand-ins. The launcher also rejects every request of the test app
+that is not to loopback, so its startup update check asks no server.

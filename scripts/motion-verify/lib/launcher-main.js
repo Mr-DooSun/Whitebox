@@ -36,6 +36,13 @@ app.focus = function focus() {};
 if (Notification) Notification.prototype.show = function show() {};
 app.whenReady().then(() => { try { app.dock?.hide(); } catch {} });
 
+// ---- no network: the test app asks no outside server (its startup update check would ask GitHub)
+const offline = () => {
+  const realFetch = electron.net.fetch.bind(electron.net);
+  electron.net.fetch = (input, ...rest) => { const url = String(input && input.url || input); return /^https?:\/\/(127\.0\.0\.1|localhost|\[::1\])[:/]/.test(url) ? realFetch(input, ...rest) : Promise.reject(new Error('motion-verify: no outside network')); };
+};
+try { offline(); } catch { app.whenReady().then(() => { try { offline(); } catch (error) { console.error('offline patch failed', error); } }); }
+
 // ---- menu-bar icon that draws nothing
 const trays = [];
 class QuietTray extends EventEmitter {
@@ -63,6 +70,25 @@ dialog.showOpenDialog = async (...args) => {
   return { canceled: true, filePaths: [] }; // never show a real dialog on the owner's screen
 };
 void real;
+
+// ---- stand-in answers for the pages' requests (fixture runs only)
+// The harness can hold a channel's answer back, replace it, make it fail, or
+// change the real answer; and it can push an event to a page. Nothing here runs
+// unless the harness asks for it by name.
+const ipcRules = new Map(), ipcCalls = new Map(), ipcWaiting = new Map(), ipcLast = new Map();
+const realHandle = electron.ipcMain.handle.bind(electron.ipcMain);
+electron.ipcMain.handle = (channel, handler) => realHandle(channel, async (event, ...args) => {
+  const calls = ipcCalls.get(channel) || []; calls.push(args); if (calls.length > 50) calls.shift(); ipcCalls.set(channel, calls);
+  const rule = ipcRules.get(channel);
+  if (!rule) return handler(event, ...args);
+  if (rule.mode === 'answer') return rule.value;
+  if (rule.mode === 'error') throw new Error(rule.value || 'stand-in failure');
+  if (rule.mode === 'hold') { await new Promise(resolve => { const list = ipcWaiting.get(channel) || []; list.push(resolve); ipcWaiting.set(channel, list); }); const after = ipcRules.get(channel); if (after && after.mode === 'answer') return after.value; if (after && after.mode === 'error') throw new Error(after.value || 'stand-in failure'); return handler(event, ...args); }
+  if (rule.mode === 'map') return rule.fn(await handler(event, ...args), args);
+  if (rule.mode === 'watch') { const result = await handler(event, ...args); ipcLast.set(channel, result); return result; }
+  return handler(event, ...args);
+});
+const release = channel => { const list = ipcWaiting.get(channel) || []; ipcWaiting.delete(channel); list.forEach(resolve => resolve()); return list.length; };
 
 // ---- control port
 const attached = new Set();
@@ -112,6 +138,13 @@ const ops = {
   trays: async () => trays.map(t => ({ destroyed: t.destroyed })),
   openPage: async msg => openPage(msg),
   closeWindow: async ({ id }) => { BrowserWindow.fromId(id)?.close(); return true; },
+  ipc: async ({ channel, mode, value, fn }) => { if (mode === 'pass') ipcRules.delete(channel); else ipcRules.set(channel, { mode, value, fn: fn ? (0, eval)(`(${fn})`) : null }); return true; },
+  ipcRelease: async ({ channel, mode, value }) => { if (mode) ipcRules.set(channel, { mode, value }); else ipcRules.delete(channel); return release(channel); },
+  ipcClear: async () => { ipcRules.clear(); return [...ipcWaiting.keys()].map(release).length; },
+  ipcCalls: async ({ channel }) => ipcCalls.get(channel) || [],
+  ipcChannels: async () => [...ipcCalls.keys()],
+  ipcLast: async ({ channel }) => ipcLast.get(channel) ?? null,
+  send: async ({ channel, payload, id }) => { const list = id ? [BrowserWindow.fromId(id)] : BrowserWindow.getAllWindows().filter(w => !w.isDestroyed() && /index\.html/.test(w.webContents.getURL())); list.forEach(w => w.webContents.send(channel, payload)); return list.length; },
 };
 const server = http.createServer((req, res) => {
   let body = '';

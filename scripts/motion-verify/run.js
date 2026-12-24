@@ -42,7 +42,8 @@ function makeRecorder(variant) {
   // Everything that started during the action, with its start time: kept with the check as evidence.
   const everything = obs => (obs?.started || []).filter(a => a.duration > 0).slice(0, 24).map(a => `${Math.round(a.t)}ms ${a.kind === 'CSSTransition' ? 'transition' : a.kind === 'CSSAnimation' ? 'animation' : 'script'}:${a.name || a.props.join('+')} ${a.duration}ms on ${a.target}${a.pseudo || ''}`);
   // `moves` looks at the element itself; `still` also at what it sits in (stricter).
-  const pick = (obs, on, wide = false) => (obs?.started || []).filter(a => a.duration > 0 && (!on || on.test(wide ? a.target : a.el)));
+  // The update part of the closed settings redraws when the (blocked) startup update check reports; it is judged by its own rows only.
+  const pick = (obs, on, wide = false) => (obs?.started || []).filter(a => a.duration > 0 && (on ? on.test(wide ? a.target : a.el) : !/#wbUpdate(Error|Status|CheckedAt)/.test(a.el)));
   const metrics = {};
   const t = {
     checks, metrics, reduced: variant.reduced,
@@ -86,7 +87,7 @@ async function runOne(scenario, variantName) {
   const runDir = path.join(outDir, variantName, scenario.name);
   const t = makeRecorder(variant);
   const t0 = Date.now();
-  const result = { scenario: scenario.name, rows: scenario.rows || [], variant: variantName, checkout, startedAt: new Date().toISOString(), load: os.loadavg().map(n => +n.toFixed(1)) };
+  const result = { scenario: scenario.name, fixture: Boolean(scenario.fixture), rows: scenario.rows || [], variant: variantName, checkout, startedAt: new Date().toISOString(), load: os.loadavg().map(n => +n.toFixed(1)) };
   let app = null;
   try {
     app = await launchApp({ checkout, runDir, theme: variant.theme, reduced: variant.reduced, ...(scenario.launch ? scenario.launch({ runDir }) : {}) });

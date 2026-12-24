@@ -38,13 +38,15 @@ try {
 const reasons = {};
 try { for (const line of fs.readFileSync(path.join(__dirname, 'scenarios', 'NOT-CHECKED.md'), 'utf8').split('\n')) { const m = line.match(/^\|\s*([A-Z]+-\d+(?:\s*,\s*[A-Z]+-\d+)*)\s*\|\s*(.+?)\s*\|\s*$/); if (m) for (const id of m[1].split(',')) reasons[id.trim()] = m[2]; } } catch {}
 
-const byRow = list => { const map = new Map(); for (const r of list) for (const c of r.checks || []) { if (!map.has(c.row)) map.set(c.row, []); map.get(c.row).push({ ...c, variant: r.variant, scenario: r.scenario }); } return map; };
+const byRow = list => { const map = new Map(); for (const r of list) for (const c of r.checks || []) { if (!map.has(c.row)) map.set(c.row, []); map.get(c.row).push({ ...c, variant: r.variant, scenario: r.scenario, fixture: Boolean(r.fixture) }); } return map; };
 const now = byRow(results), was = byRow(base);
 const verdict = (checks, status) => {
   if (!checks || !checks.filter(c => c.ok !== null).length) return 'not checked';
   const hard = checks.filter(c => c.ok === false && c.kind !== 'motion'), soft = checks.filter(c => c.ok === false && c.kind === 'motion');
   if (hard.length) return 'FAIL';
   if (soft.length) return status === 'done' ? 'FAIL' : 'no motion';
+  // A row judged only with stand-in answers or pushed states is kept apart from a pass in the real app.
+  if (checks.filter(c => c.ok !== null).every(c => c.fixture)) return 'pass (fixture)';
   return 'pass';
 };
 const lines = [];

@@ -455,7 +455,7 @@ async function launchApp({ checkout, runDir, theme = 'dark', reduced = false, wi
     const health = { fps: await page.fps(600), hidden: await page.eval(() => document.hidden), reduced: await page.eval(() => matchMedia('(prefers-reduced-motion: reduce)').matches), theme: await page.eval(() => document.documentElement.dataset.theme), size: await page.eval(() => [innerWidth, innerHeight]), motionHelper: await page.eval(() => Boolean(window.WhiteboxMotion)) };
     if (health.hidden || health.fps < 20) throw new Error(`the invisible window does not paint (hidden ${health.hidden}, ${health.fps} fps): motion cannot be observed`);
     if (health.reduced !== reduced || health.theme !== theme) throw new Error(`wrong run conditions ${JSON.stringify(health)}`);
-    return { page, attach, close, run, health, sha, version, control, nextFolder, windowPage, waitWindow, home, userData, reduced, theme, targets: () => listTargets(port) };
+    return { page, attach, close, run, health, sha, version, checkout, control, nextFolder, windowPage, waitWindow, home, userData, reduced, theme, targets: () => listTargets(port) };
   } catch (error) { await close(); throw error; }
 }
 
