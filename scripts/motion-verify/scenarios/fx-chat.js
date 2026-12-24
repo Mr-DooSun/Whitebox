@@ -79,7 +79,11 @@ module.exports = {
     const gauge1 = await page.eval(s => [...document.querySelectorAll(s + ' .wb-gauge')].map(n => `${n.dataset.level || ''}:${n.textContent.replace(/\s+/g, ' ').trim()}`).join(' | '), pane);
     if (gauge0 || gauge1) {
       t.state('CHAT-27', 'the usage gauge shows the new value', gauge1 !== gauge0, `${gauge0} → ${gauge1}`, await page.shot('chat27-usage'));
-      t.still('CHAT-27', 'still: the bars are simply redrawn', o, { on: /wb-gauge|wb-chat-usage/ });
+      { const g = (o.started || []).filter(a => a.duration > 0 && /wb-gauge|wb-chat-usage/.test(a.target));
+        if (t.reduced) t.calm('CHAT-27', 'reduced motion: the bars show the new value at once', g.length === 0, fx.list(o, /wb-gauge|wb-chat-usage/).join('; ') || 'nothing moved');
+        else t.checks.push({ row: 'CHAT-27', kind: 'motion', name: 'the bar goes to its new width, slow (240 ms), and the percent changes with a small fade', ok: g.some(a => /width/.test(a.name + a.props.join()) && a.duration >= 200 && a.duration <= 260) && g.every(a => a.duration <= 260), note: [...new Set(g.map(a => `${a.name || a.props.join('+')} ${a.duration} ms on ${a.el}`))].join('; ') || 'no motion', evidence: o.frames });
+        const o2 = await page.observe('chat27-same', async () => { await fx.work(app, { [id]: { background: { count: 1, items: [item(1)] }, context: { percent: 93 } } }); await pause(1400); }, { ms: 300, frames: 0 });
+        t.still('CHAT-27', 'the same value again: nothing moves', o2, { on: /wb-gauge|wb-chat-usage/ }); }
     } else t.info('CHAT-27', 'usage gauges', 'none drawn for this stand-in');
     o = await page.observe('chat13-gone', async () => { await fx.work(app, { [id]: { background: { count: 0, items: [] }, context: { percent: 93 } } }); return page.waitFor(s => !document.querySelector(s), 'card gone', 8000, card); }, { ms: 500, frames: 3 });
     t.state('CHAT-13', 'the card is gone when the work ends', !(await page.exists(card)), '');

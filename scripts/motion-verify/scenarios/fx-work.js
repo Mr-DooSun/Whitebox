@@ -35,7 +35,7 @@ module.exports = {
     o = await page.observe('side17-count', async () => { await set({ state: 'working', background: { count: 3, items: [job(1), job(2), job(3, 'monitor')] } }); return page.waitFor(() => Boolean(document.querySelector('.wb-monitor-badge')), 'the monitor badge', 6000); }, { ms: 1200, frames: 3 });
     t.state('SIDE-17', 'two works and one monitor: both badges, counted', (await badges()).sort().join() === 'monitor:1,work:2', (await badges()).join());
     t.moves('SIDE-17', 'the monitor badge fades in', o, { on: /wb-monitor-badge/ });
-    t.still('SIDE-17', 'the work badge only changes its number (1 → 2): it does not arrive again', o, { on: /wb-work-badge/ });
+    { const again = (o.started || []).filter(a => a.duration > 0 && /wb-work-badge$/.test(a.el.split(' > ').slice(-1)[0]) ); t.calm('SIDE-17', 'the work badge does not arrive again when only its number changes (1 → 2)', again.length === 0, fx.list(o, /wb-work-badge/).join('; ') || 'nothing on the badge'); if (!t.reduced) t.checks.push({ row: 'SIDE-17', kind: 'motion', name: 'its number rolls', ok: (o.started || []).some(a => a.duration > 0 && /wb-work-badge/.test(a.target) && /opacity/.test(a.name + a.props.join()) && /translate/.test(a.name + a.props.join())), note: fx.list(o, /wb-work-badge/).join('; ') || 'no motion', evidence: o.frames }); }
     o = await page.observe('side17-idle', async () => {}, { ms: 3200, frames: 0 });
     t.still('SIDE-17', 'three syncs of the same work replay nothing', o, {});
 
@@ -87,7 +87,7 @@ module.exports = {
     const inbox = (o.started || []).filter(a => a.duration > 0 && /wbReviewInbox|wbInboxCount/.test(a.el));
     const times = inbox.map(a => a.t).sort((a, b) => a - b), groups = times.filter((x, i) => !i || x - times[i - 1] > 150).length;
     if (t.reduced) t.calm('SIDE-18', 'reduced motion: filled and empty again change at once', inbox.length === 0, `${inbox.length}`);
-    else t.checks.push({ row: 'SIDE-18', kind: 'motion', name: 'filled, then empty again: colour only, fast, once each way', ok: groups === 2 && inbox.every(a => a.duration <= 200 && a.props.every(p => /color/i.test(p))), note: `${groups} colour changes at ${times.filter((x, i) => !i || x - times[i - 1] > 150).map(x => Math.round(x)).join(', ')} ms; ${[...new Set(inbox.map(a => `${a.props.join('+')} ${a.duration} ms`))].join('; ')}`, evidence: o.frames });
+    else t.checks.push({ row: 'SIDE-18', kind: 'motion', name: 'filled, then empty again: colour, fast, once each way; only the number rolls', ok: groups === 2 && inbox.every(a => a.duration <= 200 && (a.props.every(p => /color/i.test(p)) || /wbInboxCount/.test(a.el))), note: `${groups} colour changes at ${times.filter((x, i) => !i || x - times[i - 1] > 150).map(x => Math.round(x)).join(', ')} ms; ${[...new Set(inbox.map(a => `${a.props.join('+')} ${a.duration} ms`))].join('; ')}`, evidence: o.frames });
     t.state('SIDE-16', 'idle again: the mark is the terminal count', !(await meta())?.spin && !(await meta())?.dot, JSON.stringify(await meta()));
     o = await page.observe('side16-end-idle', async () => {}, { ms: 2200, frames: 0 });
     t.still('SIDE-16', 'idle redraws replay nothing', o, {});

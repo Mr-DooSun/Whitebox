@@ -10,6 +10,8 @@ module.exports = {
   name: 'theme-many',
   rows: ['SET-15', 'WS-19', 'DET-04'],
   timeoutSec: 240,
+  // MV_VISIBLE=1 shows the window (not focusable, click-through, never activated) so that the cost of really drawing it is in the frame times.
+  launch: () => (process.env.MV_VISIBLE === '1' ? { env: { MV_VISIBLE: '1' } } : {}),
   async run({ app, page, ws, t, pause, variant }) {
     const ids = [await ws.activeId()];
     await page.waitFor(i => window.__mv.text(i).trim().length > 0, 'prompt', 20000, ids[0]);

@@ -54,7 +54,7 @@ function makeRecorder(variant) {
     // The action must have started motion on something matching `on`
     // (reduced motion: must have started none). Durations outside the calm
     // range are reported separately as a timing problem.
-    moves: (row, name, obs, { on = null, min = RANGE.min, max = RANGE.max, also = null, wide = false, ignore = null } = {}) => {
+    moves: (row, name, obs, { on = null, min = RANGE.min, max = RANGE.max, also = null, wide = false, ignore = null, props: extra = null } = {}) => {
       const found = pick(obs, on, wide).filter(a => !ignore || !ignore.test(`${a.name} ${a.el}`)), all = pick(obs, null);
       const evidence = [...(obs?.frames || []), obs?.end];
       if (variant.reduced) return add('calm', row, `${name}: reduced motion shows the final state at once`, all.length === 0, all.length ? `moved: ${describeMotion(all).join('; ')}` : 'nothing moved', evidence, everything(obs));
@@ -64,8 +64,8 @@ function makeRecorder(variant) {
         add('motion', row, `${name}: length within ${min}-${max} ms`, off.length === 0, off.length ? describeMotion(off).join('; ') : found.map(a => a.duration).join(', ') + ' ms', []);
         // Rule 8: only opacity, translate and colours.
         const props = [...new Set(found.flatMap(a => a.props.length ? a.props : [a.name]))];
-        const bad = props.filter(p => !/^(opacity|translate|clip-path|clipPath|color|background.*|border.*[cC]olor|outline-color|outlineColor|fill|stroke|box-shadow|boxShadow|display|overlay|visibility|scale|rotate|transform)$/.test(p));
-        if (bad.length) add('calm', row, `${name}: animates only opacity, translate and colours`, false, `also animates ${bad.join(', ')}`, []);
+        const bad = props.filter(p => !/^(opacity|translate|clip-path|clipPath|color|background.*|border.*[cC]olor|outline-color|outlineColor|fill|stroke|box-shadow|boxShadow|display|overlay|visibility|scale|rotate|transform)$/.test(p) && !(extra && extra.test(p)));
+        if (bad.length) add('calm', row, `${name}: animates only what rules 7 and 8 allow here`, false, `also animates ${bad.join(', ')}`, []);
         if (also) also(found);
       }
       return found;

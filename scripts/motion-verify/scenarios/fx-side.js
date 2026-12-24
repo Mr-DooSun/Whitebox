@@ -42,8 +42,9 @@ module.exports = {
     o = await page.observe('side19-some', async () => { await page.eval(() => { window.__mvNow = Date.now; Date.now = () => window.__mvNow() + 4 * 24 * 60 * 60 * 1000; return true; }); await page.waitFor(() => document.querySelector('#wbStaleCount').textContent !== '0', 'a stale terminal', 8000); }, { ms: 600, frames: 4 });
     t.state('SIDE-19', 'the unused terminal is counted and the row can be pressed', (await stale()).count === '1' && !(await stale()).disabled && !(await stale()).empty, JSON.stringify(await stale()), await page.shot('side19-some'));
     t.moves('SIDE-19', 'colour, fast', o, { on: /wbStaleCleanup|wbStaleCount/, wide: true, min: 60, max: 200 });
-    const other = fx.list(o, /wbStaleCleanup|wbStaleCount/).filter(x => !/color/i.test(x));
-    t.calm('SIDE-19', 'colour only: the row does not fade or move', other.length === 0, other.join('; ') || 'colour only');
+    const other = fx.list(o, /wbStaleCleanup/).filter(x => !/color/i.test(x) && !/wbStaleCount/.test(x));
+    t.calm('SIDE-19', 'colour only: the row itself does not fade or move', other.length === 0, other.join('; ') || 'colour only');
+    if (!t.reduced) t.checks.push({ row: 'SIDE-19', kind: 'motion', name: 'the number rolls (0 → 1)', ok: fx.list(o, /wbStaleCount/).some(x => /opacity/.test(x) && /180/.test(x)), note: fx.list(o, /wbStaleCount/).join('; ') || 'no motion', evidence: o.frames });
     o = await page.observe('side19-idle', async () => {}, { ms: 2200, frames: 0 });
     t.still('SIDE-19', 'two redraws replay nothing', o, { on: /wbStale/ });
     o = await page.observe('dlg03-open', () => page.click('#wbStaleCleanup'), { ms: 520, frames: 5, track: ['#wbStaleSessions'] });
@@ -76,7 +77,7 @@ module.exports = {
       t.still('RES-01', 'still: the archived answers are drawn finished when the trash opens', o, { on: /wb-trash-content|wb-task/ });
       o = await page.observe('trash06-open', () => page.mouseClick(`${det} > summary`), { ms: 600, frames: 5 });
       t.state('TRASH-06', '"보관된 글과 분석 보기" is open and shows two answers', await page.eval(s => document.querySelector(s).open && document.querySelectorAll(s + ' article.wb-task').length === 2, det), '', await page.shot('trash06-open'));
-      t.moves('TRASH-06', 'the opened content fades in', o, { on: /wb-task|wb-trash-content/ });
+      t.moves('TRASH-06', 'the opened content fades in', o, { on: /wb-task|wb-trash-content/, props: /^(height|minHeight|min-height|overflow|overflowY|marginBottom|margin-bottom)$/ });
       o = await page.observe('trash06-idle', async () => {}, { ms: 2400, frames: 0 });
       t.still('TRASH-06', 'redraws do not replay it and it stays open', o, { on: /wb-task|wb-trash/ });
       t.state('TRASH-06', 'it is still open after the redraws', await page.eval(s => document.querySelector(s)?.open === true, det), '');
@@ -84,7 +85,7 @@ module.exports = {
       if (await page.exists(inner)) {
         o = await page.observe('trash06-inner', () => page.mouseClick(`${inner} > summary`), { ms: 600, frames: 5 });
         t.state('TRASH-06', 'a part inside is open', await page.eval(s => document.querySelector(s).open, inner), await page.eval(s => document.querySelector(s + ' > summary').textContent.trim(), inner), await page.shot('trash06-inner'));
-        t.moves('TRASH-06', 'the part inside fades in', o, { on: /wb-task-details|wb-task/, wide: true });
+        t.moves('TRASH-06', 'the part inside fades in', o, { on: /wb-task-details|wb-task/, wide: true, props: /^(height|minHeight|min-height|overflow|overflowY|marginBottom|margin-bottom)$/ });
       } else t.info('TRASH-06', 'parts inside', 'no inner <details> drawn for this entry');
       for (let i = 0; i < 5; i++) { await page.mouseClick(`${det} > summary`); await pause(40); }
       await pause(500);
@@ -105,7 +106,8 @@ module.exports = {
       o = await page.observe('trash03-restoring', () => page.click('#wbTrashList [data-restore-instance]'), { ms: 1200, frames: 3 });
       const busy = await page.eval(() => { const b = document.querySelector('#wbTrashList [data-restore-instance]'); return b ? { text: b.textContent.trim(), busy: b.getAttribute('aria-busy'), disabled: b.disabled } : null; });
       t.state('TRASH-03', '"복원 중…" is shown on the button while it waits', Boolean(busy && (/복원 중/.test(busy.text) || busy.busy === 'true')), JSON.stringify(busy), await page.shot('trash03-restoring'));
-      t.still('TRASH-03', 'still: the text and the disabled look of the row\'s buttons change at once ("전체 삭제" stays in the page and fades as BTN-03 says)', o, { on: /data-restore-instance|data-purge-instance|wb-trash-row/ });
+      t.moves('TRASH-03', 'the word on the button rolls to "복원 중…"', o, { on: /button/ });
+      t.still('TRASH-03', 'the row itself and the disabled look do not fade or move', o, { on: /wb-trash-row|li/, allow: /color|background|button/ });
       for (const c of ['terminals:get', 'terminals:restart', 'terminals:reconnect']) await fx.pass(app, c);
       await page.waitFor(() => window.WhiteboxWorkspace.getState().trash.length === 0, 'restored', 20000).catch(() => {});
       t.state('TRASH-03', 'when the answer comes the terminal is restored', (await page.eval(() => window.WhiteboxWorkspace.getState().trash.length)) === 0, '');

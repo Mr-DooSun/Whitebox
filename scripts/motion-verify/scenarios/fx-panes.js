@@ -18,9 +18,10 @@ module.exports = {
     await fx.hold(app, 'terminals:create');
     let o = await page.observe('ws02-creating', async () => { await page.click('[data-action="new-independent"]'); await page.waitFor(() => Boolean(document.querySelector('#wbCanvas .wb-creating')), '"패널 생성 중…"', 5000); }, { ms: 900, frames: 5, track: ['#wbCanvas .wb-creating'] });
     t.state('WS-02', '"패널 생성 중…" is on screen while the terminal is being made', await page.shown('#wbCanvas .wb-creating') && Number(await op('#wbCanvas .wb-creating')) === 1, await page.text('#wbCanvas .wb-creating'), await page.shot('ws02-creating'));
-    t.moves('WS-02', '"패널 생성 중…" fades in', o, { on: /wb-creating$/ });
-    const entrances = fx.list(o, /wb-creating$/);
-    t.calm('WS-02', 'it fades in once', t.reduced ? entrances.length === 0 : entrances.length === 1, entrances.join('; ') || 'none');
+    t.moves('WS-02', '"패널 생성 중…": its parts come one after the other', o, { on: /wb-creating/, wide: true, ignore: /pulse|spin/, max: 420 });
+    const entrances = (o.started || []).filter(a => a.duration > 0 && a.iterations !== 'infinite' && /wb-creating/.test(a.target) && /opacity/.test(a.name + a.props.join()));
+    const perPart = {}; for (const a of entrances) perPart[a.el] = (perPart[a.el] || 0) + 1;
+    t.calm('WS-02', 'each part comes once', t.reduced ? entrances.length === 0 : entrances.length >= 2 && Object.values(perPart).every(n => n === 1), Object.entries(perPart).map(([k, n]) => `${k.split(' > ').slice(-1)[0]} ×${n}`).join('; ') || 'none');
     const pulse = await page.eval(() => (document.querySelector('#wbCanvas .wb-creating > span')?.getAnimations() || []).map(a => ({ name: a.animationName || '', duration: a.effect.getTiming().duration, el: 'div.wb-creating > span', state: a.playState })));
     if (t.reduced) t.calm('WS-02', 'reduced motion: no pulse', pulse.length === 0, `${pulse.length}`);
     else t.state('WS-02', 'the status pulse runs (kept: it is a status)', pulse.length >= 1, pulse.map(a => `${a.name} ${a.duration} ms on ${a.el.split(' > ').slice(-1)[0]}`).join('; '));

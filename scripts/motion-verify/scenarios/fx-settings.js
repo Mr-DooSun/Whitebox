@@ -48,7 +48,11 @@ module.exports = {
     const status0 = await text('#wbUpdateStatus'), checked0 = await text('#wbUpdateCheckedAt');
     o = await page.observe('set08-text', async () => { await update({ status: 'checking' }); await pause(350); await update({ checkedAt: new Date().toISOString() }); }, { ms: 900, frames: 3 });
     t.state('SET-08', 'status and last check are rewritten', (await text('#wbUpdateCheckedAt')) !== checked0 || (await text('#wbUpdateStatus')) !== status0, `${status0} / ${checked0} → ${await text('#wbUpdateStatus')} / ${await text('#wbUpdateCheckedAt')}`);
-    t.still('SET-08', 'still: the texts just change', o, { on: /wbUpdate(Status|CheckedAt|Versions)/ });
+    t.moves('SET-08', 'the status word rolls when it changes', o, { on: /wbUpdateStatus/ });
+    t.still('SET-08', 'versions and the time of the last check just change', o, { on: /wbUpdate(CheckedAt|Versions)/ });
+    await update({ status: 'checking' }); await pause(700);
+    o = await page.observe('set08-same', () => update({ status: 'checking' }), { ms: 600, frames: 0 });
+    t.still('SET-08', 'the same status pushed again: the word does not roll', o, { on: /wbUpdateStatus/ });
 
     // SET-09: buttons, notes and error appear.
     o = await page.observe('set09-available', async () => { await update(available); await page.waitFor(() => !document.querySelector('#wbUpdateNotes').hidden, 'notes', 4000); }, { ms: 700, frames: 5 });

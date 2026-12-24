@@ -66,12 +66,12 @@ module.exports = {
     if (await phone.exists(group)) {
       o = await phone.observe('phone12-open-group', () => phone.click(group), { ms: 1200, frames: 4 });
       t.state('PHONE-12', 'a grouped row ("명령 1개 실행 · 생각 1번") is open', (await phone.eval(s => document.querySelector(s)?.getAttribute('aria-expanded'), group)) === 'true', '');
-      t.moves('PHONE-12', 'grouped row: opened content fades in', o, { on: /wb-chat-(tool|work|badge|detail|rail)/ });
+      t.moves('PHONE-12', 'grouped row: opened content fades in', o, { on: /wb-chat-(tool|work|badge|detail|rail)/, props: /^(height|minHeight|min-height|overflow|overflowY|marginBottom|margin-bottom)$/ });
     }
     if (await phone.exists(badge)) {
       o = await phone.observe('phone12-open-tool', () => phone.click(badge), { ms: 2600, frames: 4 });
       t.state('PHONE-12', 'a single tool row is open and shows its text', (await phone.eval(s => document.querySelector(s)?.getAttribute('aria-expanded'), badge)) === 'true' && await phone.exists('#log .wb-chat-turn:last-of-type .wb-chat-tool-detail'), await phone.eval(s => document.querySelector(s)?.dataset.chatToggle.split(':')[0], badge));
-      t.moves('PHONE-12', 'single tool row: opened content fades in', o, { on: /wb-chat-(tool|work|badge|detail|rail)/ });
+      t.moves('PHONE-12', 'single tool row: opened content fades in', o, { on: /wb-chat-(tool|work|badge|detail|rail)/, props: /^(height|minHeight|min-height|overflow|overflowY|marginBottom|margin-bottom)$/ });
       o = await phone.observe('phone12-idle', async () => {}, { ms: 3400, frames: 0 });
       t.still('PHONE-12', 'the open row does not replay on later polls', o, {});
     } else t.info('PHONE-12', 'tool row', 'no tool row in the last turn');
@@ -169,7 +169,7 @@ module.exports = {
       // SET-13: opened by the person: its content fades in once.
       o = await page.observe('set13-ssh-open', () => page.mouseClick('#wbRemote details > summary'), { ms: 600, frames: 4 });
       t.state('SET-13', '"SSH로 연결하기" is open', await page.eval(() => Boolean(document.querySelector('#wbRemote details')?.open)), '');
-      t.moves('SET-13', 'opened content fades in', o, { on: /wbRemote/, wide: true });
+      t.moves('SET-13', 'opened content fades in and its height opens', o, { on: /wbRemote/, wide: true, props: /^(height|minHeight|min-height|overflow|overflowY|marginBottom|margin-bottom)$/ });
       await pause(400);
     }
     if (opened === null) t.info('SET-11', '"SSH" part', 'no details element on the phone settings page');

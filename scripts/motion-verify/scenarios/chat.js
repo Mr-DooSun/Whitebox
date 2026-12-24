@@ -104,9 +104,9 @@ module.exports = {
     t.state('CHAT-14', 'the sent message is in the conversation and the box is empty', (await page.eval(s => [...document.querySelectorAll(s + ' .wb-chat-user-text')].pop()?.textContent || '', log)).includes('안녕 ok') && (await page.eval(s => document.querySelector(s).value, box)) === '', chat.keys().slice(-1).join());
     const bubble = (o.started || []).filter(a => a.duration > 0 && /is-user|wb-chat-bubble|wb-chat-turn/.test(a.el) && /opacity|translate/.test(a.name + a.props.join()));
     if (t.reduced) t.calm('CHAT-14', 'reduced motion: the sent bubble appears at once', bubble.length === 0, `${bubble.length} motions`);
-    else { t.checks.push({ row: 'CHAT-14', kind: 'motion', name: 'the sent bubble arrives', ok: bubble.length >= 1, note: bubble.length ? `${bubble.length} motion(s), first ${bubble[0].duration} ms` : 'no motion', evidence: o.frames }); const ts = bubble.map(a => a.t).sort((a, b) => a - b); const again = ts.filter((x, i) => i && x - ts[0] > 120); const sm = (o.rec.track[0]?.samples || []).filter(x => !x.gone && x.t < 700); let peak = 0, dip = 0; for (const x of sm) { if (x.o > peak) peak = x.o; else if (peak - x.o > dip) dip = peak - x.o; }
+    else { t.checks.push({ row: 'CHAT-14', kind: 'motion', name: 'the sent bubble arrives', ok: bubble.length >= 1, note: bubble.length ? `${bubble.length} motion(s), first ${bubble[0].duration} ms` : 'no motion', evidence: o.frames }); const ts = bubble.map(a => a.t).sort((a, b) => a - b); const again = bubble.filter(a => a.t - ts[0] > 120 && /is-user|wb-chat-bubble/.test(a.el) && /translate/.test(a.name + a.props.join())); /* later it may only become solid (opacity) */ const sm = (o.rec.track[0]?.samples || []).filter(x => !x.gone && x.t < 700); let peak = 0, dip = 0; for (const x of sm) { if (x.o > peak) peak = x.o; else if (peak - x.o > dip) dip = peak - x.o; }
       t.calm('CHAT-15', 'the arriving bubble only gets more visible: its opacity never falls back', dip < 0.1, `largest fall ${dip.toFixed(2)}; opacity per frame: ${sm.slice(0, 22).map(x => `${Math.round(x.t)}:${x.o}`).join(' ')}`);
-      t.calm('CHAT-15', 'the bubble does not arrive a second time when it becomes the logged message', again.length === 0, bubble.map(a => `${Math.round(a.t)} ms ${a.name || a.props.join('+')} ${a.duration} ms on ${a.el.split(' > ').slice(-2).join(' > ')}`).join('; ')); }
+      t.calm('CHAT-15', 'the bubble does not arrive a second time when it becomes the logged message: it stays in place and only becomes solid', again.length === 0, bubble.map(a => `${Math.round(a.t)} ms ${a.name || a.props.join('+')} ${a.duration} ms on ${a.el.split(' > ').slice(-2).join(' > ')}`).join('; ')); }
 
     // CHAT-26: time and copy row on hover.
     {
@@ -121,13 +121,13 @@ module.exports = {
     const place = await page.eval(s => Math.round(document.querySelector(s)?.getBoundingClientRect().top || -1), badge);
     o = await page.observe('chat09-open-tool', () => page.click(badge), { ms: 900, frames: 4 });
     t.state('CHAT-09', 'the row is open and stays where it was pressed', (await page.eval(s => document.querySelector(s)?.getAttribute('aria-expanded'), badge)) === 'true' && Math.abs((await page.eval(s => Math.round(document.querySelector(s).getBoundingClientRect().top), badge)) - place) <= 2, `top ${place} → ${await page.eval(s => Math.round(document.querySelector(s).getBoundingClientRect().top), badge)}`);
-    t.moves('CHAT-09', 'opened content fades in', o, { on: /wb-chat-(tool|work|badge|detail|rail)/ });
+    t.moves('CHAT-09', 'opened content fades in', o, { on: /wb-chat-(tool|work|badge|detail|rail)/, props: /^(height|minHeight|min-height|overflow|overflowY|marginBottom|margin-bottom)$/ });
     o = await page.observe('chat09-open-idle', async () => {}, { ms: 3200, frames: 0 });
     t.still('CHAT-09', 'an open row does not replay on later redraws', o, { on: /wb-chat/ });
     {
       // A single tool row (not a group) opened by the person.
       const single = `${log} .wb-chat-turn [data-chat-toggle^="tool:"]`;
-      if (await page.exists(single)) { const s1 = await page.observe('chat09-open-single', () => page.click(single), { ms: 900, frames: 4 }); t.moves('CHAT-09', 'single tool row: opened content fades in', s1, { on: /wb-chat-(tool|work|badge|detail|rail)/ }); }
+      if (await page.exists(single)) { const s1 = await page.observe('chat09-open-single', () => page.click(single), { ms: 900, frames: 4 }); t.moves('CHAT-09', 'single tool row: opened content fades in', s1, { on: /wb-chat-(tool|work|badge|detail|rail)/, props: /^(height|minHeight|min-height|overflow|overflowY|marginBottom|margin-bottom)$/ }); }
     }
     for (let i = 0; i < 5; i++) { await page.click(badge); await pause(30); }
     await pause(400);
@@ -213,7 +213,15 @@ module.exports = {
     // CHAT-01 back: terminal at once; the terminal was never resized by the switch.
     o = await page.observe('chat01-back', () => page.click(`[data-chat-terminal="${id}"]`), { ms: 600, frames: 4, track: [`${pane} .wb-chat`, `${pane} .wb-terminal-mount`] });
     const chatGone = o.rec.track[0].samples.find(s => s.gone || !s.vis)?.t;
-    t.state('CHAT-01', 'back to the terminal at once (within two frames)', chatGone != null && chatGone < 50, `chat gone after ${chatGone} ms`);
+    t.state('CHAT-01', 'back: the fading chat is gone within 200 ms', t.reduced ? chatGone != null && chatGone < 50 : chatGone != null && chatGone <= 200, `chat gone after ${chatGone} ms`);
+    {
+      // The same again, looking in the step of the click: what is under the middle of the pane, and where the focus is.
+      await page.click(`[data-chat-terminal="${id}"]`); await pause(700);
+      await page.eval((p, i) => { window.__mvBack = null; document.querySelector(`[data-chat-terminal="${i}"]`).addEventListener('click', () => requestAnimationFrame(() => { const r = document.querySelector(p).getBoundingClientRect(), hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2), c = document.querySelector(p + ' .wb-chat'); window.__mvBack = { hit: hit ? hit.tagName + '.' + String(hit.className).split(' ')[0] : '', inChat: Boolean(hit && hit.closest('.wb-chat')), focus: document.activeElement ? String(document.activeElement.className).split(' ')[0] : '', chatOpacity: c ? Number(getComputedStyle(c).opacity) : null }; }), { once: true }); return true; }, pane, id);
+      await page.click(`[data-chat-terminal="${id}"]`); await pause(500);
+      const b = await page.eval(() => window.__mvBack);
+      t.state('CHAT-01', 'back: in the first frame a click already lands on the terminal and the focus is in it, while the chat still fades above', Boolean(b) && !b.inChat && /xterm|ghostty|terminal/i.test(b.hit) && /xterm|ghostty|terminal/i.test(b.focus), JSON.stringify(b));
+    }
     t.calm('CHAT-01', 'the terminal is not resized by the switch', sizes(o, 1) <= 1, `${sizes(o, 1)} sizes seen`);
     for (let i = 0; i < 5; i++) { await page.click(`[data-chat-terminal="${id}"]`); await pause(40); }
     await pause(600);

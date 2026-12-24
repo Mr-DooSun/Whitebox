@@ -12,7 +12,7 @@ module.exports = {
     let o = await page.observe('side14-row-added', () => page.eval('window.WhiteboxWorkspace.createTerminal().then(() => true)'), { ms: 1400 });
     const second = await ws.activeId();
     t.state('SIDE-14', 'the new terminal is in the list and selected', second !== first && await page.exists(`[data-instance="${second}"]`), second);
-    t.moves('SIDE-14', 'terminal row added', o, { on: /wb-instance|wb-panel-members/ });
+    t.moves('SIDE-14', 'terminal row added', o, { on: /wb-instance|wb-panel-members/, props: /^inset$/ });
     await page.waitFor(i => window.__mv.text(i).trim().length > 0, 'prompt', 20000, second);
 
     // A refresh is not a change: terminal output redraws the list, nothing may play.
@@ -57,7 +57,7 @@ module.exports = {
       if (creating.length) { const starts = (o.started || []).filter(x => x.duration > 0 && /wb-creating|wb-empty/.test(x.el)); t.calm('WS-02', '"패널 생성 중…" fades in at most once', starts.filter(x => /opacity/.test(x.name + x.props.join())).length <= 1, `${starts.length} motions`); }
     }
     await page.waitFor(() => window.WhiteboxWorkspace.getState().spaces[1].tabs.length === 2, 'second panel', 20000);
-    t.moves('SIDE-13', 'panel added', o, { on: /wb-panel-group|wb-project-terminals|wb-instance/ });
+    t.moves('SIDE-13', 'panel added', o, { on: /wb-panel-group|wb-project-terminals|wb-instance/, props: /^inset$/ });
     await pause(1500);
 
     // A press right after a project opens must act on what is under the pointer at that moment,

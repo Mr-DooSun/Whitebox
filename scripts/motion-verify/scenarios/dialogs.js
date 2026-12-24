@@ -28,7 +28,8 @@ module.exports = {
     o = await page.observe('set02-section', () => page.click('[data-settings-section="terminal"]'), { ms: 480, track: ['[data-settings-page="general"]'] });
     const oldGone = o.rec.track[0].samples.find(s => !s.vis)?.t;
     t.state('SET-02', 'the terminal section is shown and the old one is gone within two frames', await page.shown('[data-settings-page="terminal"]') && oldGone != null && oldGone < 50, `old section gone after ${oldGone} ms`);
-    t.moves('SET-02', 'new section fades in', o, { on: /data-settings-page/ });
+    t.moves('SET-02', 'the parts of the new section come one after the other', o, { on: /wbSettings/, wide: true, ignore: /ui-buttonc|ui-segc|color/, max: 420 });
+    { const parts = (o.started || []).filter(a => a.duration > 0 && /wbSettings/.test(a.target) && /opacity/.test(a.name + a.props.join()) && !/ui-/.test(a.el)); const delays = [...new Set(parts.map(a => a.delay))].sort((a, b) => a - b); if (!t.reduced) t.checks.push({ row: 'SET-02', kind: 'motion', name: 'one after the other: at least two different starts, the last within 240 ms', ok: delays.length >= 2 && delays[delays.length - 1] <= 240, note: `starts after ${delays.join(', ')} ms (${parts.length} parts)`, evidence: o.frames }); }
     for (const s of ['connections', 'remote', 'shortcuts', 'general', 'terminal']) { await page.click(`[data-settings-section="${s}"]`); await pause(25); }
     await pause(450);
     const visible = await page.eval(() => [...document.querySelectorAll('[data-settings-page]')].filter(n => window.__mv.shown(n)).map(n => n.dataset.settingsPage));
@@ -122,7 +123,7 @@ module.exports = {
     if (await page.exists('#wbTrashList details > summary')) {
       o = await page.observe('trash06-details', () => page.mouseClick('#wbTrashList details > summary'), { ms: 520, frames: 4 });
       t.state('TRASH-06', 'the archived part is open', await page.eval(() => Boolean(document.querySelector('#wbTrashList details')?.open)), '');
-      t.moves('TRASH-06', 'opened content fades in', o, { on: /wbTrash|wb-trash|details|pre|wb-archive/ });
+      t.moves('TRASH-06', 'opened content fades in', o, { on: /wbTrash|wb-trash|details|pre|wb-archive/, props: /^(height|minHeight|min-height|overflow|overflowY|marginBottom|margin-bottom)$/ });
     } else t.info('TRASH-06', 'archived text', 'no <details> in the trash rows of a plain shell');
     const noticeBefore = await page.text('#wbTrashNotice');
     o = await page.observe('trash02-purge-one', async () => { await page.click('#wbTrashList [data-purge-instance]'); await new Promise(r => setTimeout(r, 150)); if (await page.eval(() => Boolean(document.querySelector('#wbClose')?.open))) { await page.click('#wbClose button[value="close"]'); } }, { ms: 1500 });

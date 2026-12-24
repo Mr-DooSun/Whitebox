@@ -90,8 +90,8 @@ module.exports = {
 
     // WS-19: light ↔ dark changes everything together, with no colour fade.
     o = await page.observe('ws19-theme', () => page.click('[data-theme-toggle]'), { ms: 420, frames: 4 });
-    t.still('WS-19', 'changing the theme fades no button colours', o, {});
-    await page.click('[data-theme-toggle]'); await pause(300);
+    { const fades = (o.started || []).filter(a => a.duration > 0 && !/clip/i.test(a.name + a.props.join()) && !/wb-theme-button/.test(a.el)); t.calm('WS-19', 'changing the theme fades no button colours (only the circle of SET-15 runs; scenario theme looks at it)', fades.length === 0, fades.map(a => `${a.name || a.props.join('+')} ${a.duration} ms on ${a.el}`).slice(0, 5).join('; ') || 'only the circle'); }
+    await pause(500); await page.click('[data-theme-toggle]'); await pause(700);
 
     // WS-06: another project is shown.
     app.nextFolder('proj-b');
@@ -128,6 +128,6 @@ module.exports = {
     await page.click(`[data-trash-terminal="${made}"]`);
     o = await page.observe('ws01-empty-appears', async () => { await page.waitFor(() => Boolean(document.querySelector('#wbCanvas .wb-empty')), 'empty screen', 15000); }, { ms: 1500 });
     t.state('WS-01', 'the empty screen is shown when the last terminal goes', await page.shown('#wbCanvas .wb-empty'), '');
-    t.moves('WS-01', 'empty screen fades in', o, { on: /wb-empty/ });
+    t.moves('WS-01', 'empty screen: picture, words and button come one after the other', o, { on: /wb-empty/, wide: true, max: 420 });
   },
 };
