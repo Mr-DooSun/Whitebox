@@ -106,7 +106,7 @@ async function runOne(scenario, variantName) {
       const seen = await look.picturesSeen(app.page, '__mvAll'), left = await look.leftovers(app.page);
       if (seen) {
         if (variant.reduced) t.calm('RULE-5', 'whole scenario, reduced motion: no picture of a leaving thing was drawn', seen.list.length === 0, look.picturesText(seen).slice(0, 600));
-        else t.calm('RULE-5', `whole scenario: none of the ${seen.list.length} pictures of leaving things took a click, stayed over 700 ms or was there twice`, look.picturesOk(seen, { maxMs: 700 }), seen.list.filter(x => x.hitIsPicture || x.stayed > 700 || x.gone === null).map(x => `"${x.what}" ${x.rect.w}x${x.rect.h} for ${x.stayed} ms${x.hitIsPicture ? ' TAKES THE CLICK' : ''}`).join('; ').slice(0, 600) || `longest ${Math.max(0, ...seen.list.map(x => x.stayed))} ms, most at once ${seen.most}`);
+        else t.calm('RULE-5', `whole scenario: none of the ${seen.list.length} pictures of leaving things took a click, stayed over 700 ms or was there twice`, look.picturesOk(seen, { maxMs: 700 }), look.picturesWhy(seen, { maxMs: 700 }).slice(0, 700) || `longest ${Math.max(0, ...seen.list.map(x => x.stayed))} ms, most at once ${seen.most}`);
         t.calm('RULE-5', 'whole scenario: after 1 s of rest nothing finite is running and no picture is left', look.clean(left), JSON.stringify(left).slice(0, 500));
       }
     } catch {}

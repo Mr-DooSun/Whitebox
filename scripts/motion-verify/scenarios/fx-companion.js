@@ -111,7 +111,11 @@ module.exports = {
     o = await tray.observe('tray04-counts', async () => { await send({ ...base, terminals: 3, runs: 2, copy: { ...base.copy, summary: '작업 5개가 뒤에서 실행 중' } }); await pause(300); await send({ ...base, terminals: 4, runs: 2, copy: { ...base.copy, summary: '작업 6개가 뒤에서 실행 중' } }); }, { ms: 900, frames: 3 });
     const t1 = await texts();
     t.state('TRAY-04', 'counts and summary show the pushed values', t1 !== t0 && /4/.test(t1) && /6개/.test(t1), `${t0} → ${t1}`, await tray.shot('tray04-counts'));
-    t.still('TRAY-04', 'still: the texts just change', o, { on: /summary|Count|Note|row-meta/ });
+    t.moves('TRAY-04', 'the counts and the summary roll when they really change', o, { on: /summary|Count/ });
+    t.still('TRAY-04', 'notes and times just change', o, { on: /Note|row-meta/ });
+    await pause(500);
+    o = await tray.observe('tray04-same', () => send({ ...base, terminals: 4, runs: 2, copy: { ...base.copy, summary: '작업 6개가 뒤에서 실행 중' } }), { ms: 600, frames: 0 });
+    t.still('TRAY-04', 'the same state pushed again: nothing rolls', o, { on: /summary|Count|Note|row-meta/ });
     // TRAY-05: recent section empty ↔ filled while the popover is open.
     await send({ ...base, items: [], more: 0 }); await pause(500);
     t.state('TRAY-05', 'with no recent item the section is not shown', !(await tray.shown('#recent')), '');

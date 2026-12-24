@@ -25,9 +25,9 @@ async function startStandIn(checkout) {
       request.resume();
       const name = url.pathname.slice(5);
       if (state.fail[name]) return void later(name, () => send(state.fail[name].status || 500, state.fail[name].body || { error: 'stand-in failure' }));
-      if (name === 'list') return state.list.status === 200 ? send(200, { panels: state.panels }) : send(state.list.status, state.list.body || {});
+      if (name === 'list') return void later(name, () => (state.list.status === 200 ? send(200, { panels: state.panels }) : send(state.list.status, state.list.body || {})));
       if (name === 'computers') return send(200, state.computers);
-      if (name === 'chat') return send(200, state.chat);
+      if (name === 'chat') return void later(name, () => send(200, state.chat)); // state.wait.chat = a slow connection
       if (name === 'chat/older') return send(200, { messages: [], older: null });
       if (name === 'chat/detail') return void later(name, () => send(200, { available: true, input: 'ls -la', output: 'total 0' }));
       if (name === 'chat/send') return void later(name, () => send(200, { ok: true, job: { midTurn: false } }));

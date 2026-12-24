@@ -35,7 +35,7 @@ module.exports = {
       t.state('PHONE-05', 'the summary bar says a terminal is waiting', sum1 !== sum0 && /waiting/.test(sum1), `${sum0} → ${sum1}`, await phone.shot('phone05-waiting'));
       const bar = (o.started || []).filter(a => a.duration > 0 && /#summary|summary/.test(a.el));
       if (t.reduced) t.calm('PHONE-05', 'reduced motion: the bar changes at once', bar.length === 0, `${bar.length}`);
-      else t.checks.push({ row: 'PHONE-05', kind: 'motion', name: 'the bar changes colour, fast', ok: bar.length > 0 && bar.every(a => a.duration <= 200 && a.props.every(p => /color/i.test(p))), note: [...new Set(bar.map(a => `${a.props.join('+')} ${a.duration} ms`))].join('; ') || 'no motion', evidence: o.frames });
+      else t.checks.push({ row: 'PHONE-05', kind: 'motion', name: 'the bar changes colour, fast', ok: bar.some(a => a.props.every(p => /color/i.test(p))) && bar.every(a => a.duration <= 200 && (a.props.every(p => /color/i.test(p)) || /opacity/.test(a.props.join()))), /* its counts may roll (opacity+translate) */ note: [...new Set(bar.map(a => `${a.props.join('+')} ${a.duration} ms`))].join('; ') || 'no motion', evidence: o.frames });
       t.moves('PHONE-04', 'the waiting state fades in too', o, { on: /chip|state-text|row/ });
       for (const s of ['idle', 'working', 'waiting', 'completed']) { pc.state.panels = panels(s, 'idle'); await pause(120); }
       await pause(3800);

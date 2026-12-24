@@ -60,11 +60,21 @@ const picturesText = seen => (seen && seen.list.length ? seen.list.map(x => `"${
 // A picture is fine when it never takes a click, is gone within `maxMs`, and nothing is shown twice at the same place.
 function picturesOk(seen, { maxMs = 400, max = 99 } = {}) {
   if (!seen) return false;
-  const twice = seen.list.some((a, i) => seen.list.some((b, k) => k > i && a.what === b.what && a.rect.x === b.rect.x && a.rect.y === b.rect.y && b.at < (a.gone === null ? Infinity : a.gone)));
+  const twice = seen.list.some((a, i) => seen.list.some((b, k) => k > i && a.what === b.what && a.rect.x === b.rect.x && a.rect.y === b.rect.y && b.at < (a.gone === null ? Infinity : a.gone - 40) /* the last 40 ms of a fade cannot be seen */));
   return seen.left === 0 && seen.list.length <= max && !twice && seen.list.every(x => !x.hitIsPicture && x.pointer === 'none' && x.stayed <= maxMs);
+}
+// Why picturesOk said no, in words.
+function picturesWhy(seen, { maxMs = 400, max = 99 } = {}) {
+  if (!seen) return 'not watched';
+  const why = [];
+  if (seen.left) why.push(`${seen.left} still there`);
+  if (seen.list.length > max) why.push(`${seen.list.length} pictures, more than ${max}`);
+  for (const x of seen.list) { if (x.hitIsPicture) why.push(`"${x.what}" takes the click`); if (x.pointer !== 'none') why.push(`"${x.what}" pointer-events ${x.pointer}`); if (x.stayed > maxMs) why.push(`"${x.what}" stayed ${x.stayed} ms`); }
+  seen.list.forEach((a, i) => seen.list.forEach((b, k) => { if (k > i && a.what === b.what && a.rect.x === b.rect.x && a.rect.y === b.rect.y && b.at < (a.gone === null ? Infinity : a.gone - 40) /* the last 40 ms of a fade cannot be seen */) why.push(`"${a.what}" ${a.rect.w}x${a.rect.h} twice at the same place: ${a.at}-${a.gone} ms and ${b.at}-${b.gone} ms`); }));
+  return why.join('; ');
 }
 function relative(rows) {
   const base = rows[0].px.map(lum);
   return rows.map(r => ({ ms: r.ms, px: r.px, looks: r.px.map((p, i) => (Math.abs(lum(p) - base[i]) <= 14 ? 'O' : 'N')).join('') }));
 }
-module.exports = { relative, picturesStart, picturesSeen, picturesText, picturesOk, lum, kind, mainWindow, watch, judge, leftovers, clean, hitReal };
+module.exports = { relative, picturesWhy, picturesStart, picturesSeen, picturesText, picturesOk, lum, kind, mainWindow, watch, judge, leftovers, clean, hitReal };

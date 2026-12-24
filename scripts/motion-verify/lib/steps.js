@@ -27,7 +27,8 @@ async function slashTravel({ app, pg, t, row, list, pause, winUrl, travels = tru
   const c0 = await chosen();
   if (c0.n < 3 || c0.i < 0) { t.info(row, 'the "/" list: travelling highlight', `not looked at: ${JSON.stringify(c0)}`); return; }
   // What a person sees: the chosen row is tinted, the next one is not.
-  const win = (await app.control('windows')).find(w => winUrl.test(w.url || ''));
+  const win = travels ? (await app.control('windows')).find(w => winUrl.test(w.url || '')) : null; // the emulated phone screen is not captured at its own scale
+  if (!win) t.info(row, 'the chosen row of the "/" list (screenshot)', 'see the picture', await pg.shot(`${row.toLowerCase()}-slash-mark`));
   const spots = await pg.eval(s => { const rows = [...document.querySelectorAll(s + ' [aria-selected]')]; const i = rows.findIndex(n => n.getAttribute('aria-selected') === 'true'); const at = n => { const r = n.getBoundingClientRect(); return { x: Math.round(r.left + 5), y: Math.round(r.top + r.height / 2) }; }; return [at(rows[i]), at(rows[i + 1] || rows[i - 1])]; }, list);
   if (win) { const px = (await app.control('pixels', { id: win.id, points: spots }))[0].px; const d = Math.max(...px[0].map((v, k) => Math.abs(v - px[1][k]))); t.state(row, 'the chosen row of the "/" list is visibly marked (its colour differs from the next row)', d >= 4, `chosen ${JSON.stringify(px[0])}, next ${JSON.stringify(px[1])}`, await pg.shot(`${row.toLowerCase()}-slash-mark`)); }
   const o = await pg.observe(`${row.toLowerCase()}-slash-travel`, async () => { await pg.key('ArrowDown'); return chosen(); }, { ms: 500, frames: 4 });
