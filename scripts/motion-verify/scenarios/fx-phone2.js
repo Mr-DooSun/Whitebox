@@ -9,7 +9,7 @@ const look = require('../lib/look');
 const { startStandIn } = require('../lib/phone-standin');
 module.exports = {
   name: 'fx-phone2', fixture: true,
-  rows: ['PHONE-02', 'PHONE-03', 'PHONE-16', 'PHONE-22', 'PHONE-24', 'PHONE-25', 'PHONE-26'],
+  rows: ['PHONE-02', 'PHONE-03', 'PHONE-16', 'PHONE-22', 'PHONE-24', 'PHONE-25', 'PHONE-26', 'PHONE-27'],
   timeoutSec: 200,
   async run({ app, t, pause }) {
     const pc = await startStandIn(app.checkout);
@@ -35,6 +35,23 @@ module.exports = {
       t.still('PHONE-02', 'two polls of the same list replay nothing', o, {});
       t.state('PHONE-02', 'every row is fully drawn in its place', await phone.eval(() => [...document.querySelectorAll('#panels .row, #panels .panel-head, #panels .project-head')].every(n => getComputedStyle(n).opacity === '1' && getComputedStyle(n).translate === 'none')), '');
       const poll = (test, label, arg) => phone.waitFor(test, label, 7000, arg);
+
+      // ---- PHONE-25: "n개 일하는 중" rolls on a real change; the same answer again is still.
+      const busyText = () => phone.eval(() => [...document.querySelectorAll('#panels .project-count')].map(n => n.textContent.trim()).join('|'));
+      pc.state.panels = panels([term('s1', 'working'), term('s2'), term('s3')]);
+      await poll(() => /1/.test([...document.querySelectorAll('#panels .project-count')].map(n => n.textContent).join('')), 'one busy').catch(() => {});
+      await pause(900);
+      const busy0 = await busyText();
+      o = await phone.observe('phone25-count', async () => { pc.state.panels = panels([term('s1', 'working'), term('s2'), term('s3', 'working')]); return poll(v => [...document.querySelectorAll('#panels .project-count')].map(n => n.textContent.trim()).join('|') !== v, 'the count', busy0); }, { ms: 700, frames: 4 });
+      const rolled = (o.started || []).filter(a => a.duration > 0 && /project-count/.test(a.target || a.el));
+      t.state('PHONE-25', 'the count of busy terminals shows the new number', (await busyText()) !== busy0 && /2/.test(await busyText()), `${busy0} → ${await busyText()}`, await phone.shot('phone25-count'));
+      if (t.reduced) t.calm('PHONE-25', 'reduced motion: the number simply changes', rolled.length === 0, `${rolled.length} motions`);
+      else t.checks.push({ row: 'PHONE-25', kind: 'motion', name: 'the count rolls when it really changes', ok: rolled.length >= 1 && rolled.every(a => a.duration <= 260), note: [...new Set(rolled.map(a => `${a.name || a.props.join('+')} ${a.duration} ms on ${a.el}`))].join('; ') || 'no motion on the count', evidence: o.frames });
+      o = await phone.observe('phone25-same', async () => {}, { ms: 6600, frames: 0 });
+      t.still('PHONE-25', 'two polls with the same number do not roll it', o, { on: /project-count|summary/ });
+      pc.state.panels = panels([term('s1'), term('s2'), term('s3')]);
+      await poll(() => !document.querySelector('#panels .project-count') || !/\d/.test(document.querySelector('#panels .project-count').textContent), 'nobody busy').catch(() => {});
+      await pause(3600);
 
       // ---- PHONE-24 / PHONE-25 / PHONE-03: a terminal goes; the count rolls; the rest closes up.
       const count0 = await phone.eval(() => [...document.querySelectorAll('#panels .project-count')].map(n => n.textContent.trim()).join('|'));
@@ -118,6 +135,24 @@ module.exports = {
       pics = await look.picturesSeen(phone);
       if (t.reduced) t.calm('PHONE-24', 'reduced motion: the question box leaves no picture', pics.list.length === 0, look.picturesText(pics));
       else { t.checks.push({ row: 'PHONE-24', kind: 'motion', name: 'the question box leaves as a fading picture', ok: pics.list.length >= 1, note: look.picturesText(pics), evidence: [] }); t.calm('PHONE-24', 'that picture takes no tap and does not stay', look.picturesOk(pics, { maxMs: 400, max: 2 }), look.picturesText(pics)); }
+
+      // ---- PHONE-27: the composer goes off and on again softly (the AI is gone, then back).
+      const composer = '#terminalWorkspace .wb-chat-composer, .wb-chat-composer';
+      const dim = () => phone.eval(sel => { const n = document.querySelector(sel); return n ? { opacity: getComputedStyle(n).opacity, cls: n.className, off: document.body.className + ' ' + (n.closest('[class*="off"]')?.className || '') } : null; }, composer);
+      const d0 = await dim();
+      o = await phone.observe('phone27-off', async () => { pc.bump({ available: false, reason: 'gone' }); return phone.waitFor((sel, v) => { const n = document.querySelector(sel); return n && getComputedStyle(n).opacity !== v; }, 'composer off', 15000, composer, d0 ? d0.opacity : '1').catch(() => {}); }, { ms: 500, frames: 4 });
+      const d1 = await dim();
+      const fades = obs => (obs.started || []).filter(a => a.duration > 0 && /wb-chat-composer/.test(a.el) && /opacity/.test(a.name + a.props.join()));
+      if (!d0 || !d1 || d1.opacity === d0.opacity) t.info('PHONE-27', 'composer off', `the stand-in could not turn the composer off (${JSON.stringify(d0)} → ${JSON.stringify(d1)}); not judged`);
+      else {
+        t.state('PHONE-27', 'with the AI gone the composer is shown as off', Number(d1.opacity) < Number(d0.opacity), `${d0.opacity} → ${d1.opacity}`, await phone.shot('phone27-off'));
+        if (t.reduced) t.calm('PHONE-27', 'reduced motion: off at once', fades(o).length === 0, `${fades(o).length} motions`);
+        else t.checks.push({ row: 'PHONE-27', kind: 'motion', name: 'off: it fades, fast, once', ok: fades(o).length === 1 && fades(o)[0].duration <= 200, note: fades(o).map(a => `${a.props.join('+')} ${a.duration} ms`).join('; ') || 'no fade', evidence: o.frames });
+        o = await phone.observe('phone27-on', async () => { pc.bump({ available: true, reason: undefined }); return phone.waitFor((sel, v) => { const n = document.querySelector(sel); return n && getComputedStyle(n).opacity === v; }, 'composer on', 15000, composer, d0.opacity).catch(() => {}); }, { ms: 500, frames: 4 });
+        t.state('PHONE-27', 'with the AI back the composer is on again, fully drawn', (await dim()).opacity === d0.opacity, JSON.stringify(await dim()));
+        if (!t.reduced) t.checks.push({ row: 'PHONE-27', kind: 'motion', name: 'on again: it fades, fast, once', ok: fades(o).length === 1 && fades(o)[0].duration <= 200, note: fades(o).map(a => `${a.props.join('+')} ${a.duration} ms`).join('; ') || 'no fade', evidence: o.frames });
+      }
+      await pause(1800);
 
       // ---- Slow, then lost connection while the AI works (PHONE-22, PHONE-11).
       pc.bump({ state: 'working', working: true });

@@ -34,6 +34,12 @@ module.exports = {
     // Pressed six times quickly: an even number, so it ends open, with no picture left over the rows.
     await step('SIDE-10', 'closed and opened six times quickly', async () => { for (let i = 0; i < 6; i++) { await page.click('[data-toggle-project]'); await pause(35); } }, { expect: false, max: 6, wait: 1300 });
     t.state('SIDE-10', 'after six quick presses the project is open and its rows are shown, fully drawn', (await rows()) === 3 && await page.eval(() => [...document.querySelectorAll('.wb-instance-row')].every(n => getComputedStyle(n).opacity === '1')), `${await rows()} rows`, await page.shot('leaving-six'));
+    // Closed and opened again midway (90 ms later): the rows are back, whole, with nothing of the leaving picture over them.
+    for (const gap of [40, 90, 150]) {
+      const seen = await step('SIDE-01', `project closed and opened again ${gap} ms later`, async () => { await page.click('[data-toggle-project]'); await pause(gap); await page.click('[data-toggle-project]'); }, { expect: false, max: 2, wait: 1200 });
+      const whole = await page.eval(() => [...document.querySelectorAll('.wb-instance-row')].filter(n => n.getClientRects().length).map(n => `${getComputedStyle(n).opacity}/${getComputedStyle(n).translate}`));
+      t.state('SIDE-01', `closed and opened again ${gap} ms later: all rows are back in place, fully drawn`, whole.length === 3 && whole.every(x => x === '1/none'), `${whole.join(' ')}; pictures: ${look.picturesText(seen)}`);
+    }
     // The place of a picture is the real page: a click there during the fade reaches a real row.
     await look.picturesStart(page);
     await page.click('[data-toggle-project]'); await pause(40);

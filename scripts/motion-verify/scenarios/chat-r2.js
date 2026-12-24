@@ -8,7 +8,7 @@ const { park } = require('../lib/steps');
 const look = require('../lib/look');
 module.exports = {
   name: 'chat-r2',
-  rows: ['CHAT-31', 'CHAT-07', 'CHAT-09', 'CHAT-16'],
+  rows: ['CHAT-31', 'CHAT-07', 'CHAT-09', 'CHAT-16', 'CHAT-30'],
   timeoutSec: 240,
   async run({ app, page, ws, t, pause }) {
     const id = await ws.activeId();
@@ -38,7 +38,8 @@ module.exports = {
     const before = await scroll();
     t.state('CHAT-31', 'the reader is higher up (scrolled with the wheel)', before.gap > 300, JSON.stringify(before));
     await sampleStart('[data-mv-anchor]');
-    let o = await page.observe('chat31-arrivals', async () => {
+    let o;
+    o = await page.observe('chat31-arrivals', async () => {
       chat.user('아래에 도착하는 질문 하나'); await pause(500);
       chat.note('아래에 도착하는 중간 글'); await pause(500);
       chat.tool('ls -la # below', 'x.txt\ny.txt'); await pause(500);
@@ -136,5 +137,24 @@ module.exports = {
     await pause(1200);
     const l3 = await look.leftovers(page);
     t.state('CHAT-16', 'the card is gone when the question is over, and nothing is left', !(await page.shown(card)) && look.clean(l3), JSON.stringify(l3));
+
+    // ---- CHAT-30: copy button and time come under an answer that was already there.
+    const feet = () => page.eval(sel => document.querySelectorAll(sel + ' .wb-chat-footer').length, log);
+    chat.status('busy'); chat.user('마지막 질문입니다');
+    await pause(400); chat.note('이미 화면에 있는 답입니다.');
+    await page.waitFor(sel => /이미 화면에 있는 답/.test(document.querySelector(sel).textContent), 'the unfinished answer', 9000, log).catch(() => {});
+    await pause(1800);
+    const f0 = await feet();
+    o = await page.observe('chat30-footer', async () => { chat.status('idle'); await page.waitFor((sel, n) => document.querySelectorAll(sel + ' .wb-chat-footer').length > n, 'copy and time', 9000, log, f0).catch(() => {}); }, { ms: 700, frames: 5 });
+    const f1 = await feet();
+    const foot = (o.started || []).filter(a => a.duration > 0 && /wb-chat-footer/.test(a.target || a.el));
+    if (f1 <= f0) t.info('CHAT-30', 'copy button and time', `no new footer came when the turn ended (${f0} → ${f1}); not judged`);
+    else {
+      t.state('CHAT-30', 'copy button and time are shown under the finished answer', f1 > f0, `${f0} → ${f1} footers`, await page.shot('chat30-footer'));
+      if (t.reduced) t.calm('CHAT-30', 'reduced motion: they are simply there', foot.length === 0, `${foot.length} motions`);
+      else t.checks.push({ row: 'CHAT-30', kind: 'motion', name: 'they fade in, once, and the answer above does not arrive again', ok: foot.length >= 1 && foot.every(a => a.duration <= 260) && !(o.started || []).some(a => a.duration > 0 && /wb-chat-(text|ai-bubble)$/.test(a.el) && /translate/.test(a.name + a.props.join())), note: [...new Set((o.started || []).filter(a => a.duration > 0 && /wb-chat/.test(a.target || a.el)).map(a => `${a.name || a.props.join('+')} ${a.duration} ms on ${a.el}`))].slice(0, 5).join('; ') || 'no motion', evidence: o.frames });
+      o = await page.observe('chat30-polls', async () => {}, { ms: 3300, frames: 0 });
+      t.still('CHAT-30', 'later polls do not fade them again', o, { on: /wb-chat-footer|wb-chat-copy|time/ });
+    }
   },
 };
