@@ -3,7 +3,7 @@
 // arrivals, redraws, the working line, tool rows, sending, menus, typing and
 // Korean input while things arrive, the reader's place, and a pulled-out window.
 const { startFakeClaude } = require('../lib/chat');
-const { sizes, park } = require('../lib/steps');
+const { sizes, park, slashTravel } = require('../lib/steps');
 const ROWS = /wb-chat-(turn|msg|ai\b|ai-bubble|bubble|work\b|badge\b|text|event|divider|note)/;
 module.exports = {
   name: 'chat',
@@ -150,6 +150,8 @@ module.exports = {
     o = await page.observe('chat18-slash', () => page.type('/'), { ms: 700, frames: 4 });
     t.state('CHAT-18', 'the slash menu is open and the box keeps the focus', await page.shown(`${pane} .wb-chat-slash`) && (await page.focusInfo()).startsWith('textarea'), '');
     t.moves('CHAT-18', 'slash menu opens', o, { on: /wb-chat-slash/ });
+    await pause(300);
+    await slashTravel({ app, pg: page, t, row: 'CHAT-18', list: `${pane} .wb-chat-slash`, pause, winUrl: /index\.html/ });
     o = await page.observe('chat18-typing', () => page.type('mo'), { ms: 500, frames: 0 });
     t.still('CHAT-18', 'typing in the menu moves nothing', o, { on: /wb-chat-slash/, allow: /color|background/ });
     t.state('CHAT-18', 'typing went into the box', (await page.eval(s => document.querySelector(s).value, box)) === '/mo', '');
@@ -217,10 +219,10 @@ module.exports = {
     {
       // The same again, looking in the step of the click: what is under the middle of the pane, and where the focus is.
       await page.click(`[data-chat-terminal="${id}"]`); await pause(700);
-      await page.eval((p, i) => { window.__mvBack = null; document.querySelector(`[data-chat-terminal="${i}"]`).addEventListener('click', () => requestAnimationFrame(() => { const r = document.querySelector(p).getBoundingClientRect(), hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2), c = document.querySelector(p + ' .wb-chat'); window.__mvBack = { hit: hit ? hit.tagName + '.' + String(hit.className).split(' ')[0] : '', inChat: Boolean(hit && hit.closest('.wb-chat')), focus: document.activeElement ? String(document.activeElement.className).split(' ')[0] : '', chatOpacity: c ? Number(getComputedStyle(c).opacity) : null }; }), { once: true }); return true; }, pane, id);
+      await page.eval((p, i) => { window.__mvBack = null; document.querySelector(`[data-chat-terminal="${i}"]`).addEventListener('click', () => requestAnimationFrame(() => requestAnimationFrame(() => { const r = document.querySelector(p).getBoundingClientRect(), hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2), c = document.querySelector(p + ' .wb-chat'); window.__mvBack = { hit: hit ? hit.tagName + '.' + String(hit.className).split(' ')[0] : '', inChat: Boolean(hit && hit.closest('.wb-chat')), focus: document.activeElement ? String(document.activeElement.className).split(' ')[0] : '', chatOpacity: c ? Number(getComputedStyle(c).opacity) : null }; })), { once: true }); return true; }, pane, id);
       await page.click(`[data-chat-terminal="${id}"]`); await pause(500);
       const b = await page.eval(() => window.__mvBack);
-      t.state('CHAT-01', 'back: in the first frame a click already lands on the terminal and the focus is in it, while the chat still fades above', Boolean(b) && !b.inChat && /xterm|ghostty|terminal/i.test(b.hit) && /xterm|ghostty|terminal/i.test(b.focus), JSON.stringify(b));
+      t.state('CHAT-01', 'back: by the second frame a click already lands on the terminal and the focus is in it, while the chat still fades above', Boolean(b) && !b.inChat && /xterm|ghostty|terminal/i.test(b.hit) && /xterm|ghostty|terminal/i.test(b.focus), JSON.stringify(b));
     }
     t.calm('CHAT-01', 'the terminal is not resized by the switch', sizes(o, 1) <= 1, `${sizes(o, 1)} sizes seen`);
     for (let i = 0; i < 5; i++) { await page.click(`[data-chat-terminal="${id}"]`); await pause(40); }

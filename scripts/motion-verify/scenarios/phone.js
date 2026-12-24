@@ -2,6 +2,7 @@
 // Phone page, served by the app on loopback and opened in a phone-sized page.
 const { startFakeClaude } = require('../lib/chat');
 const ROWS = /wb-chat-(turn|msg|ai\b|ai-bubble|bubble|work\b|badge\b|text|event|divider|note)/;
+const { slashTravel } = require('../lib/steps');
 module.exports = {
   name: 'phone',
   timeoutSec: 200,
@@ -89,6 +90,8 @@ module.exports = {
     o = await phone.observe('phone19-slash', () => phone.type('/'), { ms: 900, frames: 4 });
     t.state('PHONE-19', 'the slash menu is open', await phone.shown('#slash'), '');
     t.moves('PHONE-19', 'slash menu opens', o, { on: /div#slash|wb-chat-slash/ });
+    await pause(300);
+    await slashTravel({ app, pg: phone, t, row: 'PHONE-19', list: '#slash', pause, winUrl: { test: u => u.startsWith(status.url) }, travels: false });
     await phone.eval(() => { const n = document.querySelector('#text'); n.value = ''; n.dispatchEvent(new Event('input', { bubbles: true })); });
     await pause(150);
     t.state('PHONE-19', 'clearing the box closes the menu at once', await phone.eval(() => document.querySelector('#slash').hidden), '');

@@ -35,8 +35,36 @@ const leftovers = page => page.eval(() => ({
 const clean = left => left.running.length === 0 && left.pictures === 0 && !left.spread && !left.switching && !left.transitionOpen;
 // A leaving picture must not take a click: what is under the point is a real element of the page.
 const hitReal = (page, x, y) => page.eval((px, py) => { const n = document.elementFromPoint(px, py); return Boolean(n) && !n.shadowRoot && !(n.inert && n.parentElement === document.body); }, x, y);
+
+// Pictures of leaving things (rule 5): body children with a shadow root that are inert.
+// Start before an action; `picturesSeen` tells how many there were, how long each stayed,
+// how many at the same time, and whether a click at its place would have reached the real page.
+const picturesStart = page => page.eval(() => {
+  window.__mvPic?.stop();
+  const isPic = n => n.nodeType === 1 && n.parentElement === document.body && Boolean(n.shadowRoot) && n.inert;
+  const rec = { t0: performance.now(), list: [], most: 0, live: new Map() };
+  const rectOf = n => { const inner = n.shadowRoot && [...n.shadowRoot.children].find(x => x.tagName !== 'STYLE'); const r = (inner || n).getBoundingClientRect(); return { x: Math.round(r.left), y: Math.round(r.top), w: Math.round(r.width), h: Math.round(r.height) }; };
+  const add = n => {
+    const r = rectOf(n), cx = r.x + r.w / 2, cy = r.y + r.h / 2, hit = r.w > 0 && r.h > 0 ? document.elementFromPoint(cx, cy) : null;
+    const item = { at: Math.round(performance.now() - rec.t0), rect: r, gone: null, pointer: getComputedStyle(n).pointerEvents, hitIsPicture: Boolean(hit && (hit === n || isPic(hit))), hit: hit ? hit.tagName.toLowerCase() + (hit.id ? '#' + hit.id : '') + (typeof hit.className === 'string' && hit.className ? '.' + hit.className.split(' ')[0] : '') : '', what: (n.shadowRoot.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 40) };
+    rec.list.push(item); rec.live.set(n, item); rec.most = Math.max(rec.most, rec.live.size);
+  };
+  const mo = new MutationObserver(muts => { for (const m of muts) { for (const n of m.addedNodes) if (isPic(n)) add(n); for (const n of m.removedNodes) { const item = rec.live.get(n); if (item) { item.gone = Math.round(performance.now() - rec.t0); rec.live.delete(n); } } } });
+  mo.observe(document.body, { childList: true });
+  for (const n of document.body.children) if (isPic(n)) add(n);
+  rec.stop = () => mo.disconnect();
+  window.__mvPic = rec; return true;
+});
+const picturesSeen = page => page.eval(() => { const r = window.__mvPic; if (!r) return null; const now = Math.round(performance.now() - r.t0); return { now, most: r.most, left: r.live.size, list: r.list.map(x => ({ ...x, stayed: (x.gone === null ? now : x.gone) - x.at })) }; });
+const picturesText = seen => (seen && seen.list.length ? seen.list.map(x => `"${x.what}" ${x.rect.w}x${x.rect.h} at ${x.at} ms for ${x.stayed} ms${x.gone === null ? ' (STILL THERE)' : ''}${x.hitIsPicture ? ' TAKES THE CLICK' : ''}`).join('; ') : 'no picture');
+// A picture is fine when it never takes a click, is gone within `maxMs`, and nothing is shown twice at the same place.
+function picturesOk(seen, { maxMs = 400, max = 99 } = {}) {
+  if (!seen) return false;
+  const twice = seen.list.some((a, i) => seen.list.some((b, k) => k > i && a.what === b.what && a.rect.x === b.rect.x && a.rect.y === b.rect.y && b.at < (a.gone === null ? Infinity : a.gone)));
+  return seen.left === 0 && seen.list.length <= max && !twice && seen.list.every(x => !x.hitIsPicture && x.pointer === 'none' && x.stayed <= maxMs);
+}
 function relative(rows) {
   const base = rows[0].px.map(lum);
   return rows.map(r => ({ ms: r.ms, px: r.px, looks: r.px.map((p, i) => (Math.abs(lum(p) - base[i]) <= 14 ? 'O' : 'N')).join('') }));
 }
-module.exports = { relative, lum, kind, mainWindow, watch, judge, leftovers, clean, hitReal };
+module.exports = { relative, picturesStart, picturesSeen, picturesText, picturesOk, lum, kind, mainWindow, watch, judge, leftovers, clean, hitReal };
