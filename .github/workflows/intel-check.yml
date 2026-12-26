@@ -1,0 +1,71 @@
+# Temporary, on a fork branch only: what the release does on an Intel Mac, up to packaging. Never merged.
+name: Intel check
+on:
+  push:
+    branches: [intel-check]
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: macos-15-intel
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with: { persist-credentials: false, fetch-depth: 0 }
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with: { node-version: 22 }
+      - run: sw_vers; uname -m; umask; type -a bash sudo npm tee; /bin/bash --version | head -1
+      - run: node scripts/intel-check/probe.js
+  release-steps:
+    runs-on: macos-15-intel
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: brew install tmux
+      - if: ${{ !cancelled() }}
+        run: npm test
+      - if: ${{ !cancelled() }}
+        run: npm run test:terminal
+      - if: ${{ !cancelled() }}
+        run: npm run test:terminal:startup
+      - if: ${{ !cancelled() }}
+        run: npm run test:terminal:tmux-pane
+      - if: ${{ !cancelled() }}
+        run: npm run test:bridge
+      - if: ${{ !cancelled() }}
+        run: npm run test:brand-profile-recovery
+      - if: ${{ !cancelled() }}
+        run: npm run test:interim-profile-guard
+      - if: ${{ !cancelled() }}
+        run: npm run test:brand-surface
+      - if: ${{ !cancelled() }}
+        run: npm run test:result-review
+      - if: ${{ !cancelled() }}
+        run: npm run test:terminal:mac-stress
+      - name: Package macOS (repackage only after a busy DMG eject)
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: |
+          set -uo pipefail
+          sudo mdutil -a -i off >/dev/null 2>&1 || true
+          for attempt in 1 2 3; do
+            npm run dist:mac 2>&1 | tee "$RUNNER_TEMP/package-mac.log"
+            status=${PIPESTATUS[0]}
+            [ "$status" -eq 0 ] && exit 0
+            grep -Eq "Unable to detach device cleanly|couldn't eject .* - Resource busy" "$RUNNER_TEMP/package-mac.log" || exit "$status"
+            [ "$attempt" -lt 3 ] || break
+            echo "::warning::DMG eject was busy on packaging attempt $attempt; repackaging from a clean release folder."
+            for device in $(hdiutil info | awk '/\/Volumes\/Whitebox/ {print $1}'); do hdiutil detach "$device" -force || true; done
+            rm -rf release
+            sleep 15
+          done
+          echo "DMG eject stayed busy after 3 packaging attempts."
+          exit 1
+      - run: npm run test:artifacts:mac
+      - run: node scripts/mac-packaged-brand-identity.js release/mac/Whitebox.app
