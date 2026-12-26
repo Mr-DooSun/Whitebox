@@ -1,0 +1,68 @@
+name: Intel check
+on:
+  push:
+    branches: [intel-check]
+permissions:
+  contents: read
+jobs:
+  terminal:
+    runs-on: macos-15-intel
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        copy: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - run: h=$(hostname); echo "host name ${#h} characters"; sw_vers -productVersion; uname -m
+      - name: test:terminal, first run
+        run: npm run test:terminal
+      - name: test:terminal, second run
+        if: ${{ !cancelled() }}
+        run: npm run test:terminal
+      - name: A late resize without the wait must lose the output
+        if: ${{ !cancelled() && matrix.copy <= 2 }}
+        run: node scripts/intel-check/late-resize.js before
+      - name: A late resize with the wait must pass
+        if: ${{ !cancelled() && matrix.copy <= 2 }}
+        run: node scripts/intel-check/late-resize.js after
+  package:
+    runs-on: macos-15-intel
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with: { persist-credentials: false }
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with: { node-version: 22, cache: npm }
+      - run: npm ci
+      - name: npm test, with this pull request's packaging test
+        run: npm test
+      - name: Package macOS (repackage only after a busy DMG eject)
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: |
+          set -uo pipefail
+          sudo mdutil -a -i off >/dev/null 2>&1 || true
+          for attempt in 1 2 3; do
+            npm run dist:mac 2>&1 | tee "$RUNNER_TEMP/package-mac.log"
+            status=${PIPESTATUS[0]}
+            [ "$status" -eq 0 ] && exit 0
+            grep -Eq "Unable to detach device cleanly|couldn't eject .* - Resource busy" "$RUNNER_TEMP/package-mac.log" || exit "$status"
+            [ "$attempt" -lt 3 ] || break
+            echo "::warning::DMG eject was busy on packaging attempt $attempt; repackaging from a clean release folder."
+            for device in $(hdiutil info | awk '/\/Volumes\/Whitebox/ {print $1}'); do hdiutil detach "$device" -force || true; done
+            rm -rf release
+            sleep 15
+          done
+          echo "DMG eject stayed busy after 3 packaging attempts."
+          exit 1
+      - if: ${{ !cancelled() }}
+        run: npm run test:artifacts:mac
+      - if: ${{ !cancelled() }}
+        run: node scripts/mac-packaged-brand-identity.js release/mac/Whitebox.app
