@@ -1771,6 +1771,8 @@ app.whenReady().then(async () => {
         for(const target of newIds) {
           await evaluate(`WhiteboxWorkspace.selectPane('${target}'); if(!document.querySelector('#terminalWorkspace').classList.contains('terminal-expanded')) document.querySelector('[data-expand-terminal="${target}"]').click()`);
           await waitFor(`WhiteboxTerminal.readTerminal(${JSON.stringify(target)}).replace(/\\s+/g,'').includes('AskCodextodoanything')`,'provider input prompt');
+          // Expanding resizes the terminal and the provider redraws; an older frame is refused as stale.
+          await checkFittedPanes();
           await evaluate('WhiteboxWorkspace.captureReviews(true)');
           let stableSequence=null, stableSince=Date.now(), ready=false;
           for(let attempt=0;attempt<100;attempt++) {
@@ -1798,7 +1800,8 @@ app.whenReady().then(async () => {
           await waitFor(`!WhiteboxWorkspace.getState().sessions.some(s=>s.id===${JSON.stringify(target)}) && !document.querySelector('[data-terminal-id="${target}"]')`, 'closed terminal removed from renderer and canvas');
           assert.equal(await client.get(target, false), null, 'host removal acknowledged');
           assert.equal(await evaluate('WhiteboxWorkspace.getState().trash.length'), trashBeforeClose, 'direct close does not archive the terminal');
-          assert.equal(await evaluate(`JSON.stringify(JSON.parse(localStorage.getItem('whitebox:workspace:v2'))).includes(${JSON.stringify(target)})`), false, 'closed pane is removed from saved layout and review records');
+          // The layout is written once the action has finished (save() waits while the app is busy).
+          await waitFor(`!JSON.stringify(JSON.parse(localStorage.getItem('whitebox:workspace:v2'))).includes(${JSON.stringify(target)})`, 'closed pane is removed from saved layout and review records');
         };
         const [xTarget, cliTarget, stoppedTarget] = newIds;
         await evaluate(`WhiteboxWorkspace.selectPane(${JSON.stringify(xTarget)},true)`);
