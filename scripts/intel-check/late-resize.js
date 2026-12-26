@@ -23,6 +23,8 @@ once('const servedBefore = staleCollaborationFramesServed;', `lateSay('output on
 once('const after = await client.get(id, false);', `const after = await client.get(id, false); lateSay('captured');
       { const tail = String(manager.get(id, true).replay).split('PANEL_ENV=' + id).pop(); lateSay('redraws after the output: ' + (tail.match(/\\x1b\\[A/g) || []).length + ' ' + JSON.stringify(tail).slice(0, 700)); }
       manager.resize = lateReal; lateGo();`);
+once('    if (chatFixture?.controller) {', "    console.log('LATEJOBS ' + JSON.stringify(globalThis.lateState?.() || null));\n    if (chatFixture?.controller) {");
+once('const greeted=[];', "const greeted=[]; globalThis.lateState = () => ({ jobs: [...control.jobs.values()], frames: newIds.map(item => { const { text, ...rest } = control.frames.get(item) || {}; const live = manager.get(item); return { ...rest, text: String(text).slice(-300), live: live && { seq: live.outputSequence, cols: live.cols, rows: live.rows } }; }) });");
 const file = path.join('scripts', 'late-resize-workspace-check.js'); fs.writeFileSync(file, s);
 if (process.env.ONLY_WRITE) process.exit();
 const run = spawnSync('npx', ['electron', file], { encoding: 'utf8', maxBuffer: 1e9 }); fs.unlinkSync(file);
@@ -30,4 +32,7 @@ const out = run.stdout + run.stderr, has = text => out.includes(text);
 const lost = has('a fresh collaboration frame must contain the real command output'), passed = has('PASS real PTY');
 console.log(JSON.stringify({ mode, exit: run.status, lost, passed })); console.log((out.match(/^LATE .+/gm) || []).join('\n'));
 const good = mode === 'before' ? lost && !passed : mode === 'plain-before' ? true : passed && run.status === 0;
-if (!good) { console.log(out.slice(-6000)); process.exit(1); }
+if (!good) {
+  const start = Math.max(0, out.search(/^(AssertionError|Error|TypeError|panel-control)/m));
+  console.log('FAILED WITH\n' + out.slice(start, start + 5000)); console.log('JOBS ' + (out.match(/^LATEJOBS .+/m) || [''])[0]); process.exit(1);
+}

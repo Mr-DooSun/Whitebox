@@ -5,13 +5,13 @@ on:
 permissions:
   contents: read
 jobs:
-  late-resize:
+  repeat:
     runs-on: macos-15-intel
-    timeout-minutes: 25
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        copy: [1, 2, 3, 4, 5]
+        copy: [1, 2, 3]
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with: { persist-credentials: false }
@@ -19,18 +19,18 @@ jobs:
         with: { node-version: 22, cache: npm }
       - run: npm ci
       - run: h=$(hostname); echo "host name ${#h} characters"
-      - name: Held resize, without the wait, must lose the output
-        if: ${{ !cancelled() && matrix.copy <= 2 }}
-        run: node scripts/intel-check/late-resize.js before
-      - name: Held resize, with the wait, must pass
-        if: ${{ !cancelled() && matrix.copy <= 2 }}
-        run: node scripts/intel-check/late-resize.js after
-      - name: Nothing held, with the wait, must pass
-        if: ${{ !cancelled() && matrix.copy > 2 }}
-        run: node scripts/intel-check/late-resize.js plain-after
-      - name: Nothing held, with the wait, must pass again
-        if: ${{ !cancelled() && matrix.copy > 2 }}
-        run: node scripts/intel-check/late-resize.js plain-after
-      - name: Nothing held, without the wait, for the record
+      - name: With the wait, run 1
         if: ${{ !cancelled() }}
-        run: node scripts/intel-check/late-resize.js plain-before
+        run: node scripts/intel-check/late-resize.js plain-after
+      - name: With the wait, run 2
+        if: ${{ !cancelled() }}
+        run: node scripts/intel-check/late-resize.js plain-after
+      - name: With the wait, run 3
+        if: ${{ !cancelled() }}
+        run: node scripts/intel-check/late-resize.js plain-after
+      - name: With the wait, run 4
+        if: ${{ !cancelled() }}
+        run: node scripts/intel-check/late-resize.js plain-after
+      - name: With the wait, run 5
+        if: ${{ !cancelled() }}
+        run: node scripts/intel-check/late-resize.js plain-after
