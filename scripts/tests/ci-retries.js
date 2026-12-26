@@ -156,23 +156,28 @@ function registerCiRetryTests({ test, temp, root }) {
     const script = step[1].replace(/^ {10}/gm, '');
     const busy = 'dmgbuild.core.DMGError: Unable to detach device cleanly: hdiutil: couldn\'t eject "disk2" - Resource busy';
     // Each build leaves a file of its own; the stub prints its message and ends with its code.
+    // The stubs are shell functions, so nothing just written has to be started as a program.
     const build = results => {
-      const directory = fs.mkdtempSync(path.join(temp, 'package-mac-')), bin = path.join(directory, 'bin');
-      fs.mkdirSync(bin);
-      const stub = (name, body) => fs.writeFileSync(path.join(bin, name), `#!/bin/bash\n${body}\n`, { mode: 0o755 });
-      for (const name of ['sudo', 'hdiutil', 'sleep']) stub(name, 'exit 0');
+      const directory = fs.mkdtempSync(path.join(temp, 'package-mac-')), stubs = ['sudo', 'hdiutil', 'sleep'].map(name => `${name}() { :; }`);
       results.forEach(([code, text], index) => fs.writeFileSync(path.join(directory, `result-${index + 1}`), `${code}\n${text}\n`));
-      stub('npm', `n=$(( $(cat ../count 2>/dev/null || echo 0) + 1 )); echo $n > ../count; mkdir -p release; touch release/build-$n\nf=../result-$n; [ -f "$f" ] || f=../result-${results.length}\ntail -n +2 "$f"; exit "$(head -1 "$f")"`);
+      stubs.push(`npm() (\nn=$(( $(cat ../count 2>/dev/null || echo 0) + 1 )); echo $n > ../count; mkdir -p release; touch release/build-$n\nf=../result-$n; [ -f "$f" ] || f=../result-${results.length}\ntail -n +2 "$f"; exit "$(head -1 "$f")"\n)`);
       const work = path.join(directory, 'work');
       fs.mkdirSync(work);
-      const result = spawnSync('bash', ['-c', script], { cwd: work, encoding: 'utf8', env: { PATH: `${bin}:/usr/bin:/bin`, RUNNER_TEMP: directory } });
-      return { code: result.status, builds: Number(fs.readFileSync(path.join(directory, 'count'), 'utf8')), files: fs.readdirSync(path.join(work, 'release')) };
+      const result = spawnSync('bash', ['-c', `${stubs.join('\n')}\n${script}`], { cwd: work, encoding: 'utf8', env: { PATH: '/usr/bin:/bin', RUNNER_TEMP: directory } });
+      const read = (name, get, none) => (fs.existsSync(path.join(directory, name)) ? get(path.join(directory, name)) : none);
+      const seen = { code: result.status, builds: read('count', file => Number(fs.readFileSync(file, 'utf8')), 0), files: read('work/release', folder => fs.readdirSync(folder), []) };
+      return { seen, ran: { signal: result.signal, error: result.error?.message, stdout: result.stdout, stderr: result.stderr } };
     };
-    assert.deepEqual(build([[0, 'done']]), { code: 0, builds: 1, files: ['build-1'] });
-    assert.deepEqual(build([[1, busy], [0, 'done']]), { code: 0, builds: 2, files: ['build-2'] }, 'nothing of the failed build is left');
-    assert.deepEqual(build([[1, busy]]), { code: 1, builds: 3, files: ['build-3'] }, 'busy to the end is a failure');
+    // A failure says how the step itself ended, not only what it left behind.
+    const check = (results, expected, why) => {
+      const { seen, ran } = build(results);
+      assert.deepEqual(seen, expected, `${why}: ${JSON.stringify({ expected, seen, ...ran })}`);
+    };
+    check([[0, 'done']], { code: 0, builds: 1, files: ['build-1'] }, 'a good build is kept');
+    check([[1, busy], [0, 'done']], { code: 0, builds: 2, files: ['build-2'] }, 'nothing of the failed build is left');
+    check([[1, busy]], { code: 1, builds: 3, files: ['build-3'] }, 'busy to the end is a failure');
     for (const text of ['Error: notarization failed', 'hdiutil: create failed - Resource busy', 'DMGError: Unable to detach device cleanly: no such device']) {
-      assert.deepEqual(build([[7, text], [0, 'done']]), { code: 7, builds: 1, files: ['build-1'] }, text);
+      check([[7, text], [0, 'done']], { code: 7, builds: 1, files: ['build-1'] }, text);
     }
   });
 
